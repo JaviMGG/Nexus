@@ -18,6 +18,7 @@ const ENTITY_KEYS: Record<string, string[]> = {
   activity: ["activity"],
   canvas: ["canvases"],
   database: ["databases"],
+  mail: ["mail-accounts"],
   meal: ["meals"],
   file: ["files"],
 };

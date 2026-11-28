@@ -8,6 +8,7 @@ import type {
   CompareOp,
   Condition,
   FlowStep,
+  MailAccount,
   MetricSpec,
   Note,
   Project,
@@ -122,18 +123,20 @@ function LeafConditionEditor({
   );
 }
 
-type RefKind = "task" | "project" | "note" | "automation";
+type RefKind = "task" | "project" | "note" | "automation" | "mail";
 
 const REF_TOKEN: Record<RefKind, { id: string; label: string } | null> = {
   task: { id: "task", label: "La tarea del evento que disparó la automatización" },
   project: { id: "project", label: "El proyecto del evento que disparó la automatización" },
   note: { id: "note", label: "La nota del evento que disparó la automatización" },
   automation: null,
+  mail: { id: "{{account_id}}", label: "La cuenta del correo que disparó la automatización" },
 };
 
 interface RefOption {
   id: string;
   title: string;
+  detail?: string;
 }
 
 function useRefOptions(kind: RefKind, enabled: boolean): { options: RefOption[]; isLoading: boolean } {
@@ -161,6 +164,12 @@ function useRefOptions(kind: RefKind, enabled: boolean): { options: RefOption[];
     enabled: enabled && kind === "automation",
     staleTime: 15000,
   });
+  const mailAccounts = useQuery({
+    queryKey: ["mail-accounts"],
+    queryFn: () => invoke<MailAccount[]>("mail.accounts.list"),
+    enabled: enabled && kind === "mail",
+    staleTime: 15000,
+  });
   switch (kind) {
     case "task":
       return { options: (tasks.data ?? []).map((t) => ({ id: t.id, title: t.title })), isLoading: tasks.isLoading };
@@ -170,6 +179,11 @@ function useRefOptions(kind: RefKind, enabled: boolean): { options: RefOption[];
       return { options: (notes.data ?? []).map((n) => ({ id: n.id, title: n.title })), isLoading: notes.isLoading };
     case "automation":
       return { options: (automations.data ?? []).map((a) => ({ id: a.id, title: a.name })), isLoading: automations.isLoading };
+    case "mail":
+      return {
+        options: (mailAccounts.data ?? []).map((a) => ({ id: a.id, title: a.name, detail: a.username })),
+        isLoading: mailAccounts.isLoading,
+      };
   }
 }
 
@@ -177,11 +191,13 @@ function RefInput({
   kind,
   value,
   placeholder,
+  emptyHint,
   onChange,
 }: {
   kind: RefKind;
   value: string;
   placeholder?: string;
+  emptyHint?: string;
   onChange: (v: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -200,7 +216,12 @@ function RefInput({
   const q = (open ? text : "").trim().toLowerCase();
   const suggestions = useMemo(() => {
     const matches = options
-      .filter((o) => !q || o.title.toLowerCase().includes(q) || o.id.toLowerCase().includes(q))
+      .filter((o) =>
+        !q ||
+        o.title.toLowerCase().includes(q) ||
+        o.id.toLowerCase().includes(q) ||
+        (o.detail?.toLowerCase().includes(q) ?? false),
+      )
       .slice(0, 8);
     if (token && (!q || token.id.includes(q) || token.label.toLowerCase().includes(q))) {
       return [{ id: token.id, title: token.label }, ...matches];
@@ -210,6 +231,7 @@ function RefInput({
 
   const pick = (id: string) => {
     onChange(id);
+    setText("");
     setOpen(false);
   };
 
@@ -218,7 +240,7 @@ function RefInput({
       <Input
         className="h-8 text-xs"
         value={display}
-        title={selected ? `id: ${value}` : undefined}
+        title={selected ? `id: ${value}${selected.detail ? ` · ${selected.detail}` : ""}` : undefined}
         placeholder={placeholder ?? "Escribe para buscar por nombre…"}
         onChange={(e) => {
           setText(e.target.value);
@@ -257,6 +279,9 @@ function RefInput({
           {isLoading && suggestions.length === 0 && (
             <li className="px-2 py-1.5 text-[11px] text-muted-foreground">Cargando…</li>
           )}
+          {!isLoading && suggestions.length === 0 && emptyHint && (
+            <li className="px-2 py-1.5 text-[11px] text-muted-foreground">{emptyHint}</li>
+          )}
           {suggestions.map((s, i) => (
             <li key={s.id}>
               <button
@@ -269,7 +294,7 @@ function RefInput({
                 onMouseEnter={() => setActive(i)}
                 onClick={() => pick(s.id)}
               >
-                {token?.id === s.id ? `«${s.id}» — ${s.title}` : s.title}
+                {token?.id === s.id ? `«${s.id}» — ${s.title}` : s.detail ? `${s.title} · ${s.detail}` : s.title}
               </button>
             </li>
           ))}
@@ -279,7 +304,7 @@ function RefInput({
   );
 }
 
-const PARAM_FIELDS: Record<string, { key: string; label: string; kind?: "textarea" | "number"; ref?: RefKind; placeholder?: string }[]> = {
+const PARAM_FIELDS: Record<string, { key: string; label: string; kind?: "textarea" | "number"; ref?: RefKind; placeholder?: string; emptyHint?: string }[]> = {
   "tasks.create": [
     { key: "title", label: "Título", placeholder: "admite {{title}}" },
     { key: "description", label: "Descripción", kind: "textarea" },
@@ -366,13 +391,25 @@ const PARAM_FIELDS: Record<string, { key: string; label: string; kind?: "textare
   ],
   "notes.delete": [{ key: "note_id", label: "Nota (id o \"note\")", ref: "note" }],
   "mail.send": [
-    { key: "account", label: "Cuenta (id/nombre o {{account_id}})" },
+    {
+      key: "account",
+      label: "Cuenta (configurada o {{account_id}})",
+      ref: "mail",
+      placeholder: "Busca una cuenta configurada…",
+      emptyHint: "No hay cuentas configuradas. Añádela en Ajustes › Correo.",
+    },
     { key: "to", label: "Destinatario" },
     { key: "subject", label: "Asunto", placeholder: "admite {{campo}}" },
     { key: "body", label: "Cuerpo", kind: "textarea", placeholder: "admite {{campo}}" },
   ],
   "mail.reply": [
-    { key: "account", label: "Cuenta (id/nombre o {{account_id}})" },
+    {
+      key: "account",
+      label: "Cuenta (configurada o {{account_id}})",
+      ref: "mail",
+      placeholder: "Busca una cuenta configurada…",
+      emptyHint: "No hay cuentas configuradas. Añádela en Ajustes › Correo.",
+    },
     { key: "body", label: "Cuerpo", kind: "textarea", placeholder: "admite {{campo}}" },
     { key: "in_reply_to", label: "Responder a (message-id)", placeholder: "{{message_id}}" },
   ],
@@ -422,6 +459,7 @@ function ActionParamsEditor({
                 kind={f.ref}
                 value={value}
                 placeholder={f.placeholder}
+                emptyHint={f.emptyHint}
                 onChange={(v) => set(f.key, v)}
               />
             ) : (
