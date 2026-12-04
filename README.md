@@ -44,9 +44,10 @@ funciones manuales siguen disponibles y la app lo indica claramente (modo degrad
   sección, **diagnóstico en vivo** (servicio local, estado de IA, proveedores, motor de
   automatizaciones) y preguntas frecuentes con soluciones a los problemas típicos.
 - **Canvas**: pizarra digital infinita (React Flow) con notas adhesivas, texto, formas,
-  flechas, imágenes y **referencias vivas** a tareas, proyectos, notas, bases de datos y
-  recetas; grupos, capas, alineación, deshacer/rehacer, autoguardado, minimapa, 6 plantillas
-  (mind map, flowchart, brainstorming…) y exportación PNG/SVG/JSON.
+  flechas, imágenes, figuras de actor y **referencias vivas** a tareas, proyectos, notas,
+  bases de datos y recetas; grupos, capas, alineación, deshacer/rehacer, autoguardado,
+  minimapa, 7 plantillas (mind map, flowchart, casos de uso, brainstorming…) y exportación
+  PNG/SVG/JSON.
 - **Bases de datos**: constructor tipo Airtable/Notion sin programar — 17 tipos de campo
   (texto, números, fechas, selects, checkbox, URL/email/teléfono, imagen/archivo, valoración,
   **relaciones entre bases** y **fórmulas** seguras), 5 vistas guardadas por base
@@ -225,12 +226,12 @@ presentan como **propuestas revisables** — nunca modifica nada sin tu confirma
 ### Canvas (`/canvas`)
 - Lienzo infinito con zoom/pan, selección múltiple, copiar/pegar, duplicar, deshacer/rehacer
   (Ctrl+Z/Y), grupos (Ctrl+G), capas, alineación/distribución y cuadrícula opcional.
-- Elementos: notas adhesivas, texto, rectángulos, elipses, líneas, flechas, imágenes, enlaces,
-  tarjetas y **referencias vivas** (tarea con checkbox para completarla, proyecto, nota, base
-  de datos, receta) que abren su módulo al doble clic. Cualquier nodo de texto puede
-  convertirse en tarea real.
-- Autoguardado con debounce e indicador; 6 plantillas; exportación **PNG/SVG/JSON** e
-  importación JSON validada.
+- Elementos: notas adhesivas, texto, rectángulos, elipses, figuras de **actor** (casos de
+  uso), líneas, flechas, imágenes, enlaces, tarjetas y **referencias vivas** (tarea con
+  checkbox para completarla, proyecto, nota, base de datos, receta) que abren su módulo al
+  doble clic. Cualquier nodo de texto puede convertirse en tarea real.
+- Autoguardado con debounce e indicador; 7 plantillas (incluye **casos de uso** con actores y
+  asociaciones); exportación **PNG/SVG/JSON** e importación JSON validada.
 - IA opcional: generar mapas mentales desde una descripción, ampliar ramas, resumir el
   canvas y proponer conexiones (aceptas una a una o todas).
 

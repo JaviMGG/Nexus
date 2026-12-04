@@ -276,9 +276,9 @@ export function AboutPage() {
             Copias de seguridad y exportación completas desde Ajustes.
           </Feature>
           <Feature icon={PenTool} title="Canvas" to="/canvas">
-            Pizarra infinita para organizar ideas: notas adhesivas, formas, flechas e imágenes, con referencias
-            vivas a tus tareas, proyectos, notas, bases de datos y recetas. Grupos, capas, deshacer/rehacer,
-            autoguardado, 6 plantillas y exportación PNG/SVG/JSON.
+            Pizarra infinita para organizar ideas: notas adhesivas, formas, flechas, imágenes y figuras de actor,
+            con referencias vivas a tus tareas, proyectos, notas, bases de datos y recetas. Grupos, capas,
+            deshacer/rehacer, autoguardado, 7 plantillas (incluye casos de uso) y exportación PNG/SVG/JSON.
           </Feature>
           <Feature icon={Table2} title="Bases de datos" to="/databases">
             Crea tus propias bases tipo Airtable sin programar: 17 tipos de campo, relaciones, fórmulas seguras,

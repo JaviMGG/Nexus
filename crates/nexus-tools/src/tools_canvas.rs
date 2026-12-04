@@ -14,7 +14,7 @@ define_tool!(
     CanvasCreate,
     "canvas.create",
     Risk::Write,
-    "Crea un canvas (pizarra visual) real con nombre y descripción. Opcionalmente parte de una plantilla (mind_map, flowchart, brainstorming, concept_map, architecture, freeform).",
+    "Crea un canvas (pizarra visual) real con nombre y descripción. Opcionalmente parte de una plantilla (mind_map, flowchart, use_cases, brainstorming, concept_map, architecture, freeform).",
     schema(
         json!({
             "name": { "type": "string" },
@@ -22,6 +22,7 @@ define_tool!(
             "template": enum_prop(&[
                 "mind_map",
                 "flowchart",
+                "use_cases",
                 "brainstorming",
                 "concept_map",
                 "architecture",
@@ -109,7 +110,7 @@ define_tool!(
     CanvasSaveDocument,
     "canvas.save_document",
     Risk::Write,
-    "REEMPLAZA el documento COMPLETO de un canvas (elementos y conexiones). Lee antes canvas.get para no perder elementos existentes: lo que omitas se borra.",
+    "REEMPLAZA el documento COMPLETO de un canvas (elementos y conexiones). Lee antes canvas.get para no perder elementos existentes: lo que omitas se borra. Tipos de elemento: sticky, text, rect, ellipse, actor, line, arrow, image, link, card y *_ref. Para casos de uso usa ellipse (caso de uso) y actor (content.text = nombre del actor).",
     schema(
         json!({
             "canvas_id": { "type": "string" },

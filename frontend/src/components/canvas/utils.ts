@@ -12,6 +12,7 @@ export const ELEMENT_LABEL: Record<CanvasElementType, string> = {
   text: "Texto",
   rect: "Rectángulo",
   ellipse: "Elipse",
+  actor: "Actor",
   line: "Línea",
   arrow: "Flecha",
   image: "Imagen",
@@ -108,6 +109,8 @@ export function defaultSize(type: CanvasElementType): { w: number; h: number } {
     case "rect":
     case "ellipse":
       return { w: 200, h: 110 };
+    case "actor":
+      return { w: 120, h: 170 };
     case "line":
     case "arrow":
       return { w: 220, h: 12 };
@@ -130,6 +133,8 @@ export function defaultContent(type: CanvasElementType): Record<string, unknown>
       return { title: "Título", body: "Escribe aquí…" };
     case "link":
       return { url: "https://", title: "Enlace" };
+    case "actor":
+      return { text: "Actor" };
     default:
       return { text: "" };
   }

@@ -233,9 +233,19 @@ async fn all_templates_are_valid_documents() {
         }
         if matches!(
             *id,
-            "mind_map" | "flowchart" | "concept_map" | "architecture"
+            "mind_map" | "flowchart" | "use_cases" | "concept_map" | "architecture"
         ) {
             assert!(!doc.edges.is_empty(), "plantilla {id} sin conexiones");
+        }
+        if *id == "use_cases" {
+            assert!(
+                doc.elements.iter().any(|e| e.kind == "actor"),
+                "la plantilla use_cases debe incluir actores"
+            );
+            assert!(
+                doc.elements.iter().any(|e| e.kind == "ellipse"),
+                "la plantilla use_cases debe incluir casos de uso (elipses)"
+            );
         }
     }
     assert!(template_document("inexistente").is_err());

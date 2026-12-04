@@ -35,6 +35,7 @@ str_enum!(
     Text => "text",
     Rect => "rect",
     Ellipse => "ellipse",
+    Actor => "actor",
     Line => "line",
     Arrow => "arrow",
     Image => "image",

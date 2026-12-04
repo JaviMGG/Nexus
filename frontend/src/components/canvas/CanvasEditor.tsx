@@ -654,7 +654,7 @@ function CanvasEditorInner({ canvas }: { canvas: Canvas }) {
       const created: CanvasElement[] = p.elements.map((item, i) => {
         const angle = (2 * Math.PI * (i - 1)) / Math.max(n - 1, 1);
         const radius = i === 0 ? 0 : 320;
-        const type = (["sticky", "text", "rect", "ellipse", "card"].includes(item.type) ? item.type : "sticky") as CanvasElementType;
+        const type = (["sticky", "text", "rect", "ellipse", "actor", "card"].includes(item.type) ? item.type : "sticky") as CanvasElementType;
         const { w, h } = i === 0 ? { w: 240, h: 120 } : defaultSize(type);
         return {
           id: newId(),
@@ -926,7 +926,7 @@ function CanvasEditorInner({ canvas }: { canvas: Canvas }) {
       const pos = rf.screenToFlowPosition({ x: clientX, y: clientY });
       const el = addElement(tool, pos);
       setTool("select");
-      if (["sticky", "text", "rect", "ellipse"].includes(el.type)) setEditingId(el.id);
+      if (["sticky", "text", "rect", "ellipse", "actor"].includes(el.type)) setEditingId(el.id);
     },
     [tool, rf, addElement],
   );

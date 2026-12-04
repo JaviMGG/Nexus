@@ -302,7 +302,7 @@ function CanvasNodeInner({ id, data, selected, width, height }: NodeProps<Canvas
   const isLinear = el.type === "line" || el.type === "arrow";
   const bg = resolveColor(
     el.style.background,
-    el.type === "text" || isLinear ? "transparent" : "var(--card)",
+    el.type === "text" || el.type === "actor" || isLinear ? "transparent" : "var(--card)",
   );
   const borderColor = resolveColor(el.style.border, isLinear ? "var(--foreground)" : "var(--border)");
   const textColor = el.style.text
@@ -316,7 +316,7 @@ function CanvasNodeInner({ id, data, selected, width, height }: NodeProps<Canvas
   const startEdit = useCallback(() => data.onStartEdit(id), [data, id]);
 
   const isShape = el.type === "rect" || el.type === "ellipse";
-  const editable = el.type === "sticky" || el.type === "text" || isShape || el.type === "card";
+  const editable = el.type === "sticky" || el.type === "text" || isShape || el.type === "card" || el.type === "actor";
 
   const inner = (() => {
     switch (el.type) {
@@ -403,6 +403,38 @@ function CanvasNodeInner({ id, data, selected, width, height }: NodeProps<Canvas
       case "database_ref":
       case "recipe_ref":
         return <RefBody element={el} />;
+      case "actor": {
+        return (
+          <div className="flex h-full w-full flex-col items-center overflow-hidden p-1">
+            <svg
+              viewBox="0 0 100 120"
+              className="min-h-0 w-full flex-1"
+              preserveAspectRatio="xMidYMid meet"
+              style={{ color: textColor }}
+              aria-hidden
+            >
+              <circle cx="50" cy="20" r="14" fill="none" stroke="currentColor" strokeWidth="4" />
+              <line x1="50" y1="34" x2="50" y2="78" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+              <line x1="20" y1="52" x2="80" y2="52" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+              <line x1="50" y1="78" x2="26" y2="112" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+              <line x1="50" y1="78" x2="74" y2="112" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+            </svg>
+            <div className="w-full shrink-0 text-center" style={{ color: textColor, fontSize }}>
+              {data.editing ? (
+                <InlineText
+                  value={text}
+                  singleLine
+                  className="text-center"
+                  style={{ color: textColor, fontSize, textAlign: "center" }}
+                  onCommit={commitText}
+                />
+              ) : (
+                <span className="block truncate">{text || "Actor"}</span>
+              )}
+            </div>
+          </div>
+        );
+      }
       case "line":
       case "arrow":
         return (
@@ -439,7 +471,7 @@ function CanvasNodeInner({ id, data, selected, width, height }: NodeProps<Canvas
         transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
         background: isLinear ? "transparent" : bg,
         border:
-          isLinear || el.type === "text" || el.type === "image"
+          isLinear || el.type === "text" || el.type === "image" || el.type === "actor"
             ? "none"
             : `1.5px solid ${el.type === "sticky" ? "transparent" : borderColor}`,
         borderRadius: el.type === "ellipse" ? "50%" : el.type === "sticky" ? 4 : 12,

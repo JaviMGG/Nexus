@@ -134,7 +134,9 @@ servicios en `nexus-services` y comandos enrutados por prefijo desde `dispatch.r
   (tipos, geometría finita, aristas a elementos existentes, límites 5000/10000). Undo/redo y
   autoguardado (debounce 800 ms) viven en el editor React Flow; `save_document` no audita.
   Referencias cruzadas por id (`task_ref`, `project_ref`, `note_ref`, `database_ref`,
-  `recipe_ref`) sin duplicar datos. Export PNG/SVG en frontend (html-to-image), JSON en backend.
+  `recipe_ref`) sin duplicar datos. Incluye figuras de `actor` (casos de uso) y plantillas
+  generadas en backend (`template_document`), entre ellas `use_cases`. Export PNG/SVG en
+  frontend (html-to-image), JSON en backend.
 - **Database**: esquemas dinámicos (`db_fields.kind` + `config_json`), valores por registro en
   `values_json` validados por tipo; borrado de campos y registros con soft-delete (los datos
   no se pierden). Fórmulas con parser Pratt propio (sin eval, límites de profundidad);

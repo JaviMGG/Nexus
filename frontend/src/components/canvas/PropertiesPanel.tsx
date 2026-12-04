@@ -48,7 +48,7 @@ export function PropertiesPanel({ elements, onPatch, onPatchStyle, onPatchConten
   const textColor = typeof first.style.text === "string" ? first.style.text : "";
   const borderColor = typeof first.style.border === "string" ? first.style.border : "";
   const fontSize = typeof first.style.font_size === "number" ? first.style.font_size : 14;
-  const hasText = elements.some((e) => ["sticky", "text", "rect", "ellipse", "card"].includes(e.type));
+  const hasText = elements.some((e) => ["sticky", "text", "rect", "ellipse", "actor", "card"].includes(e.type));
   const isSticky = elements.every((e) => e.type === "sticky");
 
   const commitSize = () => {

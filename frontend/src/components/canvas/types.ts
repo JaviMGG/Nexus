@@ -3,6 +3,7 @@ export type CanvasElementType =
   | "text"
   | "rect"
   | "ellipse"
+  | "actor"
   | "line"
   | "arrow"
   | "image"

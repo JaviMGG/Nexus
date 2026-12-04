@@ -7,9 +7,9 @@
 use std::collections::{HashMap, HashSet};
 
 use nexus_core::{
-    new_id, now_str, Canvas, CanvasDocument, CanvasEdge, CanvasElement, CanvasElementType,
-    CanvasSummary, CanvasTemplateInfo, CreateCanvas, Id, NexusError, Result, UpdateCanvas,
-    CANVAS_DOCUMENT_VERSION, CANVAS_MAX_EDGES, CANVAS_MAX_ELEMENTS,
+    new_id, now_str, Canvas, CanvasDocument, CanvasEdge, CanvasEdgeStyle, CanvasElement,
+    CanvasElementType, CanvasSummary, CanvasTemplateInfo, CreateCanvas, Id, NexusError, Result,
+    UpdateCanvas, CANVAS_DOCUMENT_VERSION, CANVAS_MAX_EDGES, CANVAS_MAX_ELEMENTS,
 };
 use nexus_db::{repos, Db};
 use serde_json::{json, Value};
@@ -26,6 +26,11 @@ pub const CANVAS_TEMPLATES: &[(&str, &str, &str)] = &[
         "flowchart",
         "Diagrama de flujo",
         "Inicio, pasos, decisión y fin conectados con flechas.",
+    ),
+    (
+        "use_cases",
+        "Casos de uso",
+        "Actores (figura de palo), casos de uso y asociaciones dentro del límite del sistema.",
     ),
     (
         "brainstorming",
@@ -438,6 +443,7 @@ pub fn template_document(id: &str) -> Result<CanvasDocument> {
     match id {
         "mind_map" => Ok(mind_map()),
         "flowchart" => Ok(flowchart()),
+        "use_cases" => Ok(use_cases()),
         "brainstorming" => Ok(brainstorming()),
         "concept_map" => Ok(concept_map()),
         "architecture" => Ok(architecture()),
@@ -491,14 +497,36 @@ impl Builder {
     }
 
     fn edge(&mut self, source: &str, target: &str, arrow: bool, label: &str) {
+        self.edge_with(
+            source,
+            target,
+            arrow,
+            label,
+            "right",
+            "left",
+            CanvasEdgeStyle::Solid,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn edge_with(
+        &mut self,
+        source: &str,
+        target: &str,
+        arrow: bool,
+        label: &str,
+        source_handle: &str,
+        target_handle: &str,
+        style: CanvasEdgeStyle,
+    ) {
         self.doc.edges.push(CanvasEdge {
             id: new_id(),
             source: source.to_string(),
             target: target.to_string(),
-            source_handle: Some("right".into()),
-            target_handle: Some("left".into()),
+            source_handle: Some(source_handle.into()),
+            target_handle: Some(target_handle.into()),
             arrow,
-            style: Default::default(),
+            style,
             color: None,
             label: label.to_string(),
         });
@@ -607,6 +635,153 @@ fn flowchart() -> CanvasDocument {
     b.edge(&decision, &ko, true, "no");
     b.edge(&ok, &end, true, "");
     b.edge(&ko, &end, true, "");
+    b.build()
+}
+
+fn use_cases() -> CanvasDocument {
+    let mut b = Builder::new();
+
+    b.el(
+        "text",
+        220.0,
+        -110.0,
+        560.0,
+        50.0,
+        json!({"font_size": 24, "align": "center"}),
+        json!({"text": "Diagrama de casos de uso"}),
+    );
+
+    b.el(
+        "rect",
+        220.0,
+        20.0,
+        560.0,
+        540.0,
+        json!({"background": "muted", "align": "center"}),
+        json!({"text": "Sistema"}),
+    );
+
+    let customer = b.el(
+        "actor",
+        40.0,
+        170.0,
+        120.0,
+        170.0,
+        json!({}),
+        json!({"text": "Cliente"}),
+    );
+    let admin = b.el(
+        "actor",
+        840.0,
+        300.0,
+        120.0,
+        170.0,
+        json!({}),
+        json!({"text": "Administrador"}),
+    );
+
+    let login = b.el(
+        "ellipse",
+        380.0,
+        80.0,
+        240.0,
+        90.0,
+        json!({"background": "primary"}),
+        json!({"text": "Iniciar sesión"}),
+    );
+    let browse = b.el(
+        "ellipse",
+        380.0,
+        200.0,
+        240.0,
+        90.0,
+        json!({"background": "accent"}),
+        json!({"text": "Consultar producto"}),
+    );
+    let buy = b.el(
+        "ellipse",
+        380.0,
+        320.0,
+        240.0,
+        90.0,
+        json!({"background": "success"}),
+        json!({"text": "Realizar compra"}),
+    );
+    let manage = b.el(
+        "ellipse",
+        380.0,
+        440.0,
+        240.0,
+        90.0,
+        json!({"background": "warning"}),
+        json!({"text": "Gestionar inventario"}),
+    );
+
+    b.edge_with(
+        &customer,
+        &login,
+        false,
+        "",
+        "right",
+        "left",
+        CanvasEdgeStyle::Solid,
+    );
+    b.edge_with(
+        &customer,
+        &browse,
+        false,
+        "",
+        "right",
+        "left",
+        CanvasEdgeStyle::Solid,
+    );
+    b.edge_with(
+        &customer,
+        &buy,
+        false,
+        "",
+        "right",
+        "left",
+        CanvasEdgeStyle::Solid,
+    );
+    b.edge_with(
+        &admin,
+        &login,
+        false,
+        "",
+        "left",
+        "right",
+        CanvasEdgeStyle::Solid,
+    );
+    b.edge_with(
+        &admin,
+        &manage,
+        false,
+        "",
+        "left",
+        "right",
+        CanvasEdgeStyle::Solid,
+    );
+
+    b.edge_with(
+        &buy,
+        &login,
+        true,
+        "«include»",
+        "left",
+        "left",
+        CanvasEdgeStyle::Dashed,
+    );
+    b.edge_with(
+        &manage,
+        &login,
+        true,
+        "«include»",
+        "right",
+        "right",
+        CanvasEdgeStyle::Dashed,
+    );
+
     b.build()
 }
 

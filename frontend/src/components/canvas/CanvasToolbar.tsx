@@ -41,6 +41,7 @@ import {
   Undo2,
   Ungroup,
   Upload,
+  UserRound,
 } from "lucide-react";
 import { invoke, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -52,7 +53,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Canvas, CanvasTemplateInfo } from "./types";
 import { downloadBlob, downloadDataUrl, safeFilename } from "./utils";
 
-export type Tool = "select" | "hand" | "sticky" | "text" | "rect" | "ellipse" | "line" | "arrow";
+export type Tool = "select" | "hand" | "sticky" | "text" | "rect" | "ellipse" | "actor" | "line" | "arrow";
 
 const TOOLS: { id: Tool; label: string; icon: typeof Square }[] = [
   { id: "select", label: "Seleccionar", icon: MousePointer2 },
@@ -61,6 +62,7 @@ const TOOLS: { id: Tool; label: string; icon: typeof Square }[] = [
   { id: "text", label: "Texto", icon: Type },
   { id: "rect", label: "Rectángulo", icon: Square },
   { id: "ellipse", label: "Elipse", icon: Circle },
+  { id: "actor", label: "Actor (casos de uso)", icon: UserRound },
   { id: "line", label: "Línea", icon: Minus },
   { id: "arrow", label: "Flecha", icon: ArrowRight },
 ];
