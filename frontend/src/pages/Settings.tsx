@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Database, Gauge, Loader2, Mail, Palette, Save, ShieldCheck, Sparkles, User, Workflow } from "lucide-react";
+import { Database, Gauge, Loader2, Mail, Palette, RefreshCw, Save, ShieldCheck, Sparkles, User, Workflow } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { invoke, ApiError } from "@/lib/api";
 import type { AgentPermissions, AppSettings, Policy, SettingsPayload, UsageLimits } from "@/lib/types";
@@ -17,6 +17,7 @@ import { ThemeToggle, PaletteGrid } from "@/components/settings/PaletteGrid";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import { MailAccountsSection } from "@/components/settings/MailAccountsSection";
 import { DataSection } from "@/components/settings/DataSection";
+import { UpdateSection } from "@/components/settings/UpdateSection";
 
 function Section({
   icon: Icon,
@@ -384,6 +385,16 @@ export function SettingsPage() {
         description="Exporta, guarda y restaura el estado completo de tu NEXUS."
       >
         <DataSection />
+      </Section>
+
+      <Separator />
+
+      <Section
+        icon={RefreshCw}
+        title="Actualizaciones"
+        description="Comprueba si hay una versión nueva de NEXUS e instálala. Tus datos se conservan."
+      >
+        <UpdateSection />
       </Section>
     </div>
   );

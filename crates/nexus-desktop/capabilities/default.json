@@ -1,1 +1,1 @@
-{"identifier": "default", "description": "Permisos por defecto de la ventana principal de NEXUS", "windows": ["main"], "permissions": ["core:default"]}
+{"identifier": "default", "description": "Permisos por defecto de la ventana principal de NEXUS", "windows": ["main"], "permissions": ["core:default", "updater:default", "process:allow-restart"]}

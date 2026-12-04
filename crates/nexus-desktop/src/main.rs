@@ -21,6 +21,12 @@ fn server_info(state: tauri::State<'_, ServerInfo>) -> ServerInfo {
     state.inner().clone()
 }
 
+/// En Linux el updater solo puede reemplazar una AppImage; un .deb/.rpm lo gestiona el sistema.
+#[tauri::command]
+fn can_self_update() -> bool {
+    !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some()
+}
+
 /// Estado compartido con el manejador de cierre de ventana.
 struct BackgroundState {
     ctx: Arc<AppContext>,
@@ -59,6 +65,8 @@ fn main() {
             show_main_window(app);
         }))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
             let port: u16 = std::env::var("NEXUS_PORT")
@@ -197,7 +205,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![server_info])
+        .invoke_handler(tauri::generate_handler![server_info, can_self_update])
         .run(tauri::generate_context!())
         .expect("error ejecutando NEXUS");
 }

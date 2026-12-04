@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Versión del release (ej. 0.1.1). Se publicará como v<versión>."
+        description: "Versión del release (ej. 0.1.5). Se publicará como v<versión>. Debe coincidir con tauri.conf.json."
         required: true
         type: string
   push:
@@ -27,18 +27,22 @@ jobs:
             name: windows-x64
             tauri_args: "--bundles nsis"
             rust_target: ""
+            updater_arch: ""
           - os: macos-latest
             name: macos-arm64
-            tauri_args: "--bundles dmg"
+            tauri_args: "--bundles app,dmg"
             rust_target: ""
+            updater_arch: "aarch64"
           - os: macos-latest
             name: macos-x64
-            tauri_args: "--target x86_64-apple-darwin --bundles dmg"
+            tauri_args: "--target x86_64-apple-darwin --bundles app,dmg"
             rust_target: x86_64-apple-darwin
+            updater_arch: "x64"
           - os: ubuntu-22.04
             name: linux-x64
             tauri_args: "--bundles deb,rpm,appimage"
             rust_target: ""
+            updater_arch: ""
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -72,19 +76,35 @@ jobs:
       - name: Instalar Tauri CLI (binario precompilado)
         run: npm install -g @tauri-apps/cli@^2
 
-      - name: Compilar bundles
+      - name: Compilar bundles firmados
         working-directory: crates/nexus-desktop
-        run: tauri build ${{ matrix.tauri_args }} --no-sign
+        run: tauri build ${{ matrix.tauri_args }}
         env:
           NO_STRIP: "true"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       - name: Reunir bundles en dist/
         shell: bash
+        env:
+          UPDATER_ARCH: ${{ matrix.updater_arch }}
         run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./crates/nexus-desktop/tauri.conf.json').version")
           mkdir -p dist
           find target -path "*/bundle/*" -type f \
-            \( -name "*.exe" -o -name "*.dmg" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" \) \
+            \( -name "*.exe" -o -name "*.dmg" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" \
+               -o -name "*.exe.sig" -o -name "*.AppImage.sig" \
+               -o -name "*.AppImage.tar.gz" -o -name "*.AppImage.tar.gz.sig" \
+               -o -name "*.nsis.zip" -o -name "*.nsis.zip.sig" \) \
             -exec cp {} dist/ \;
+          if [ -n "$UPDATER_ARCH" ]; then
+            # Los dos runners de macOS producen el mismo nombre (NEXUS.app.tar.gz): se etiqueta por arquitectura.
+            src=$(find target -path "*/bundle/macos/*.app.tar.gz" -type f | head -n 1)
+            test -n "$src"
+            cp "$src" "dist/NEXUS_${VERSION}_${UPDATER_ARCH}.app.tar.gz"
+            cp "$src.sig" "dist/NEXUS_${VERSION}_${UPDATER_ARCH}.app.tar.gz.sig"
+          fi
           ls -la dist/
           test -n "$(ls dist/)"
 
@@ -101,11 +121,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Determinar versión y tag
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            TAG="v${{ github.event.inputs.version }}"
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+          VERSION="${TAG#v}"
+          CONF_VERSION=$(node -p "require('./crates/nexus-desktop/tauri.conf.json').version")
+          if [ "$VERSION" != "$CONF_VERSION" ]; then
+            echo "::error::El release $TAG no coincide con la versión de tauri.conf.json ($CONF_VERSION)"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
       - name: Descargar todos los bundles
         uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
+
+      - name: Generar latest.json (manifiesto del actualizador)
+        run: |
+          node scripts/make-latest-json.mjs artifacts "${{ steps.version.outputs.version }}" \
+            "${{ steps.version.outputs.tag }}" "${{ github.repository }}" artifacts/latest.json
+          cat artifacts/latest.json
 
       - name: Listar archivos
         run: find artifacts -type f | sort
@@ -113,13 +158,13 @@ jobs:
       - name: Publicar release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.version && format('v{0}', github.event.inputs.version) || github.ref_name }}
-          name: NEXUS ${{ github.event.inputs.version || github.ref_name }}
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: NEXUS ${{ steps.version.outputs.version }}
           files: artifacts/**/*
           fail_on_unmatched_files: true
           generate_release_notes: false
           body: |
-            ## NEXUS ${{ github.event.inputs.version || github.ref_name }}
+            ## NEXUS ${{ steps.version.outputs.version }}
 
             Centro de control personal: tareas, proyectos, calendario, conocimiento, agentes de IA,
             **Automation Center** (automatizaciones locales con constructor visual de nodos) y las
@@ -133,7 +178,9 @@ jobs:
             | Windows x64 | `NEXUS_*_x64-setup.exe` |
             | macOS Intel | `NEXUS_*_x64.dmg` |
             | macOS Apple Silicon | `NEXUS_*_aarch64.dmg` |
-            | Linux | `.deb` / `.rpm` / `.AppImage` |
+            | Linux | `.deb` / `.rpm` / `.AppImage` (la AppImage se puede actualizar desde la app) |
+
+            Las copias instaladas se actualizan desde **Ajustes → Actualizaciones**.
 
             ### Avisos de seguridad (instaladores sin firmar)
             - **Windows**: SmartScreen → **Más información** → **Ejecutar de todos modos**.
