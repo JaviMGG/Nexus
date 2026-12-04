@@ -102,7 +102,7 @@ Se declaran en `CANVAS_TEMPLATES` (id, nombre, descripción) y se construyen en
 |---|---|
 | `mind_map` | Idea central + 4 ramas |
 | `flowchart` | Inicio → paso → decisión → caminos → fin |
-| `use_cases` | Actores, límite del sistema, casos de uso, asociaciones e «include» |
+| `use_cases` | Actores, límite del sistema, casos de uso, asociaciones y `<<include>>` |
 | `brainstorming` | Tablero de notas adhesivas de colores |
 | `concept_map` | Conceptos con relaciones etiquetadas |
 | `architecture` | Cliente → API → servicios → datos/archivos/IA |
@@ -117,10 +117,13 @@ Generada por `fn use_cases()` en `nexus-services/src/canvas.rs`. Incluye:
 - Cuatro **casos de uso** como elipses: `Iniciar sesión`, `Consultar producto`,
   `Realizar compra`, `Gestionar inventario`.
 - **Asociaciones** actor ↔ caso de uso (`arrow: false`, línea sólida).
-- Relaciones **«include»** entre casos de uso (`arrow: true`, `style: "dashed"`).
+- Relaciones **`<<include>>`** entre casos de uso (`arrow: true`, `style: "dashed"`).
 
 `Builder` expone `el(...)` para añadir elementos, `edge(...)` para conexiones con handles
 `right → left`, y `edge_with(...)` para elegir handles y estilo (usado por `use_cases`).
+
+Las etiquetas `<<include>>`, `<<extends>>` y `<<extend>>` (también con «») fuerzan automáticamente
+`arrow: true` y `style: "dashed"` al validar el documento y al renderizar el canvas.
 
 ### Añadir una plantilla
 
@@ -194,7 +197,8 @@ Expuestos en `dispatch_canvas.rs` e invocados desde el frontend:
 - `canvas.save_document` reemplaza el documento completo: **lee antes `canvas.get`**.
 - Los prompts de `knowledge` y `executor` explican cómo modelar casos de uso: actores con
   `type: "actor"`, casos de uso con `ellipse`, asociaciones con `arrow: false` y
-  `include`/`extend` con `arrow: true` + `style: "dashed"`.
+  `<<include>>`/`<<extends>>` con `arrow: true` + `style: "dashed"` (el canvas también lo
+  aplica automáticamente a partir de la etiqueta).
 
 ## Verificación
 
@@ -207,4 +211,5 @@ cd frontend && npm run typecheck
 ```
 
 El test `all_templates_are_valid_documents` recorre `CANVAS_TEMPLATES`, valida cada documento
-y comprueba que `use_cases` contiene actores y elipses además de conexiones.
+y comprueba que `use_cases` contiene actores, elipses y conexiones `<<include>>` discontinuas
+con flecha. `uml_relation_labels_force_dashed_arrow` cubre las variantes de etiqueta.

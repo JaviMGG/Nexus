@@ -7,7 +7,7 @@ import {
   type EdgeProps,
 } from "@xyflow/react";
 import type { CanvasEdge } from "./types";
-import { resolveColor } from "./utils";
+import { effectiveEdgeFormat, resolveColor } from "./utils";
 
 export type CanvasEdgeData = {
   edge: CanvasEdge;
@@ -44,6 +44,7 @@ function CanvasEdgeInner({
   const [draft, setDraft] = useState(model?.label ?? "");
   const color = resolveColor(model?.color, "var(--muted-foreground)");
   const editing = data?.editing ?? false;
+  const format = model ? effectiveEdgeFormat(model) : { arrow: false, style: "solid" as const };
 
   return (
     <>
@@ -54,7 +55,7 @@ function CanvasEdgeInner({
         style={{
           stroke: selected ? "var(--ring)" : color,
           strokeWidth: selected ? 2.5 : 1.8,
-          strokeDasharray: model?.style === "dashed" ? "6 4" : undefined,
+          strokeDasharray: format.style === "dashed" ? "6 4" : undefined,
         }}
         interactionWidth={24}
       />

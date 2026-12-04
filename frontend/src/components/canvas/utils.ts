@@ -1,6 +1,6 @@
 import { invoke } from "@/lib/api";
 import type { FileMeta } from "@/lib/types";
-import type { CanvasDocument, CanvasElement, CanvasElementType } from "./types";
+import type { CanvasDocument, CanvasEdge, CanvasElement, CanvasElementType } from "./types";
 
 export function newId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
@@ -58,6 +58,32 @@ export function resolveColor(value: string | undefined | null, fallback: string)
 
 export function isTokenColor(value: string | undefined | null): boolean {
   return !!value && THEME_TOKENS.has(value);
+}
+
+const UML_RELATION_LABELS = [
+  "<<include>>",
+  "<<extends>>",
+  "<<extend>>",
+  "«include»",
+  "«extends»",
+  "«extend»",
+];
+
+export function isUmlRelationLabel(label: string | null | undefined): boolean {
+  if (!label) return false;
+  const normalized = label.replace(/\s+/g, "").toLowerCase();
+  return UML_RELATION_LABELS.some((token) => normalized.includes(token));
+}
+
+export function effectiveEdgeFormat(edge: CanvasEdge): { arrow: boolean; style: "solid" | "dashed" } {
+  if (isUmlRelationLabel(edge.label)) return { arrow: true, style: "dashed" };
+  return { arrow: edge.arrow, style: edge.style };
+}
+
+export function applyEdgeLabel(edge: CanvasEdge, label: string): CanvasEdge {
+  if (isUmlRelationLabel(label)) return { ...edge, label, arrow: true, style: "dashed" };
+  if (isUmlRelationLabel(edge.label)) return { ...edge, label, arrow: false, style: "solid" };
+  return { ...edge, label };
 }
 
 export function textColorFor(background: string | undefined): string {

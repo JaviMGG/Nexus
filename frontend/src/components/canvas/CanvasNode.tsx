@@ -460,6 +460,12 @@ function CanvasNodeInner({ id, data, selected, width, height }: NodeProps<Canvas
     }
   })();
 
+  const shapeRadius = el.type === "ellipse" ? "50%" : el.type === "sticky" ? 4 : 12;
+  const shapeBorder =
+    isLinear || el.type === "text" || el.type === "image" || el.type === "actor"
+      ? "none"
+      : `1.5px solid ${el.type === "sticky" ? "transparent" : borderColor}`;
+
   return (
     <div
       className={cn(
@@ -469,17 +475,21 @@ function CanvasNodeInner({ id, data, selected, width, height }: NodeProps<Canvas
       )}
       style={{
         transform: el.rotation ? `rotate(${el.rotation}deg)` : undefined,
-        background: isLinear ? "transparent" : bg,
-        border:
-          isLinear || el.type === "text" || el.type === "image" || el.type === "actor"
-            ? "none"
-            : `1.5px solid ${el.type === "sticky" ? "transparent" : borderColor}`,
-        borderRadius: el.type === "ellipse" ? "50%" : el.type === "sticky" ? 4 : 12,
-        boxShadow: el.type === "sticky" ? "0 4px 10px rgb(0 0 0 / 0.12)" : undefined,
-        overflow: el.type === "image" || el.type === "ellipse" ? "hidden" : undefined,
+        borderRadius: shapeRadius,
       }}
     >
-      {inner}
+      <div
+        className="h-full w-full"
+        style={{
+          background: isLinear ? "transparent" : bg,
+          border: shapeBorder,
+          borderRadius: shapeRadius,
+          boxShadow: el.type === "sticky" ? "0 4px 10px rgb(0 0 0 / 0.12)" : undefined,
+          overflow: el.type === "image" || el.type === "ellipse" ? "hidden" : undefined,
+        }}
+      >
+        {inner}
+      </div>
       {HANDLE_SIDES.map((side) => (
         <Handle
           key={side.id}

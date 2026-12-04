@@ -130,7 +130,11 @@ Detalle completo en [`docs/CANVAS.md`](docs/CANVAS.md).
 
 `mind_map`, `flowchart`, `use_cases` (casos de uso), `brainstorming`, `concept_map`,
 `architecture`, `freeform`. La plantilla **casos de uso** incluye actores (figura de palo),
-límite del sistema, casos de uso en elipses, asociaciones y relaciones «include».
+límite del sistema, casos de uso en elipses, asociaciones y relaciones `<<include>>`.
+
+Las etiquetas `<<include>>`, `<<extends>>` y `<<extend>>` (también con «») fuerzan
+automáticamente `arrow: true` y `style: "dashed"` en backend y frontend. Los agentes pueden
+delegar el formato en la etiqueta sin fijar `arrow`/`style` manualmente.
 
 ### Añadir una plantilla nueva
 

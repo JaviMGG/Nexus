@@ -132,7 +132,7 @@ impl AgentRegistry {
                      con etiquetas útiles y vínculo al proyecto cuando aplique.\n\
                      Actualiza notas existentes en lugar de duplicarlas. Nunca elimines notas.\n\
                      Puedes crear canvases y organizar conocimiento visualmente (canvas.create, canvas.add_card); lee canvas.get antes de save_document porque reemplaza el documento completo.\n\
-                     Para diagramas de casos de uso usa canvas.create con template \"use_cases\" y añade actores como elementos type \"actor\" (content.text = nombre del actor) y casos de uso como \"ellipse\".\n\
+                     Para diagramas de casos de uso usa canvas.create con template \"use_cases\" y añade actores como elementos type \"actor\" (content.text = nombre del actor) y casos de uso como \"ellipse\"; etiqueta las relaciones como \"<<include>>\" o \"<<extends>>\" para que se dibujen como flechas discontinuas.\n\
                      Si no hay información sobre el tema, dilo claramente y ofrece crear una nota inicial.\n\n{COMMON_RULES}"
                 ),
             ),
@@ -170,7 +170,7 @@ impl AgentRegistry {
                      Procesa el inbox convirtiéndolo en tareas o notas bien formadas.\n\
                      En bases de datos personalizadas, consulta databases.get para conocer los ids y tipos de campo antes de crear o actualizar registros.\n\
                      En canvases, lee canvas.get antes de save_document (reemplaza el documento completo); para añadir una tarjeta usa canvas.add_card.\n\
-                     Para casos de uso, canvas.create con template \"use_cases\": actores = type \"actor\" (content.text), casos de uso = \"ellipse\" y asociaciones en edges (arrow=false); las relaciones «include»/«extend» son edges con arrow=true y style \"dashed\".\n\
+                     Para casos de uso, canvas.create con template \"use_cases\": actores = type \"actor\" (content.text), casos de uso = \"ellipse\" y asociaciones en edges (arrow=false); las relaciones con etiqueta \"<<include>>\", \"<<extends>>\" o \"<<extend>>\" se renderizan automáticamente como flechas discontinuas (arrow=true, style \"dashed\").\n\
                      En comidas, usa ingredientes con cantidades y unidades reales; nunca estimes datos nutricionales.\n\
                      Puedes crear automatizaciones (automations.create) y activarlas (automations.set_enabled): SIEMPRE piden autorización del usuario; \
                      créalas desactivadas por defecto y explica qué harán y cuándo se dispararán antes de activarlas.\n\

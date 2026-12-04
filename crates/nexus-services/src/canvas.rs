@@ -334,7 +334,7 @@ pub fn validate_document(mut doc: CanvasDocument) -> Result<CanvasDocument> {
     }
 
     let mut edge_ids: HashSet<&str> = HashSet::new();
-    for edge in &doc.edges {
+    for edge in &mut doc.edges {
         if edge.id.trim().is_empty() {
             return Err(NexusError::validation("conexión sin id"));
         }
@@ -361,6 +361,10 @@ pub fn validate_document(mut doc: CanvasDocument) -> Result<CanvasDocument> {
                 "etiqueta de conexión demasiado larga (máx. 500)",
             ));
         }
+        if is_uml_relation_label(&edge.label) {
+            edge.arrow = true;
+            edge.style = CanvasEdgeStyle::Dashed;
+        }
     }
     Ok(doc)
 }
@@ -370,6 +374,24 @@ fn check_number(v: f64, field: &str) -> Result<()> {
         return Err(NexusError::validation(format!("valor de {field} inválido")));
     }
     Ok(())
+}
+
+fn is_uml_relation_label(label: &str) -> bool {
+    let normalized: String = label
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .collect();
+    [
+        "<<include>>",
+        "<<extends>>",
+        "<<extend>>",
+        "«include»",
+        "«extends»",
+        "«extend»",
+    ]
+    .iter()
+    .any(|token| normalized.contains(token))
 }
 
 fn validate_content(kind: CanvasElementType, el: &CanvasElement) -> Result<()> {
@@ -767,7 +789,7 @@ fn use_cases() -> CanvasDocument {
         &buy,
         &login,
         true,
-        "«include»",
+        "<<include>>",
         "left",
         "left",
         CanvasEdgeStyle::Dashed,
@@ -776,7 +798,7 @@ fn use_cases() -> CanvasDocument {
         &manage,
         &login,
         true,
-        "«include»",
+        "<<include>>",
         "right",
         "right",
         CanvasEdgeStyle::Dashed,

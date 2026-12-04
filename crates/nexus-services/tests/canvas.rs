@@ -246,6 +246,12 @@ async fn all_templates_are_valid_documents() {
                 doc.elements.iter().any(|e| e.kind == "ellipse"),
                 "la plantilla use_cases debe incluir casos de uso (elipses)"
             );
+            assert!(
+                doc.edges.iter().any(|e| e.label == "<<include>>"
+                    && e.arrow
+                    && e.style == CanvasEdgeStyle::Dashed),
+                "la plantilla use_cases debe tener relaciones <<include>> discontinuas con flecha"
+            );
         }
     }
     assert!(template_document("inexistente").is_err());
@@ -549,4 +555,31 @@ async fn mutations_recorded_in_activity() {
     assert!(kinds.contains(&"deleted"));
     // El autoguardado del documento NO genera auditoría (undo en frontend).
     assert!(!kinds.contains(&"updated"));
+}
+
+#[test]
+fn uml_relation_labels_force_dashed_arrow() {
+    for label in [
+        "<<include>>",
+        "<<extends>>",
+        "<<extend>>",
+        "«include»",
+        "«extend»",
+    ] {
+        let mut doc = sample_doc();
+        doc.edges[0].label = label.into();
+        doc.edges[0].arrow = false;
+        doc.edges[0].style = CanvasEdgeStyle::Solid;
+
+        let saved = validate_document(doc).unwrap();
+        assert!(
+            saved.edges[0].arrow,
+            "la etiqueta {label} debe añadir flecha"
+        );
+        assert_eq!(
+            saved.edges[0].style,
+            CanvasEdgeStyle::Dashed,
+            "la etiqueta {label} debe dar estilo discontinuo"
+        );
+    }
 }

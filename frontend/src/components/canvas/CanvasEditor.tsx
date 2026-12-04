@@ -50,12 +50,14 @@ import type {
   CanvasElementType,
 } from "./types";
 import {
+  applyEdgeLabel,
   cloneDocument,
   cloneElements,
   defaultContent,
   defaultSize,
   defaultStyle,
   downloadDataUrl,
+  effectiveEdgeFormat,
   elementText,
   getFile,
   newId,
@@ -91,6 +93,7 @@ function toRfNode(el: CanvasElement, data: CanvasNodeData): CanvasNode {
 }
 
 function toRfEdge(e: CanvasEdge, editing: boolean, handlers: { onStartEdit: (id: string) => void; onCommitLabel: (id: string, l: string) => void }): CanvasFlowEdge {
+  const format = effectiveEdgeFormat(e);
   return {
     id: e.id,
     type: "canvas",
@@ -98,7 +101,7 @@ function toRfEdge(e: CanvasEdge, editing: boolean, handlers: { onStartEdit: (id:
     target: e.target,
     sourceHandle: e.source_handle ?? undefined,
     targetHandle: e.target_handle ?? undefined,
-    markerEnd: e.arrow ? { type: MarkerType.ArrowClosed, width: 16, height: 16, color: resolveColor(e.color, "var(--muted-foreground)") } : undefined,
+    markerEnd: format.arrow ? { type: MarkerType.ArrowClosed, width: 16, height: 16, color: resolveColor(e.color, "var(--muted-foreground)") } : undefined,
     data: { edge: e, editing, ...handlers },
   };
 }
@@ -492,7 +495,7 @@ function CanvasEditorInner({ canvas }: { canvas: Canvas }) {
   const commitEdgeLabel = useCallback(
     (id: string, label: string) => {
       setEditingEdgeId((cur) => (cur === id ? null : cur));
-      setDoc((d) => ({ ...d, edges: d.edges.map((e) => (e.id === id ? { ...e, label } : e)) }));
+      setDoc((d) => ({ ...d, edges: d.edges.map((e) => (e.id === id ? applyEdgeLabel(e, label) : e)) }));
     },
     [setDoc],
   );

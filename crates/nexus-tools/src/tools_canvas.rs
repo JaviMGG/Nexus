@@ -110,7 +110,7 @@ define_tool!(
     CanvasSaveDocument,
     "canvas.save_document",
     Risk::Write,
-    "REEMPLAZA el documento COMPLETO de un canvas (elementos y conexiones). Lee antes canvas.get para no perder elementos existentes: lo que omitas se borra. Tipos de elemento: sticky, text, rect, ellipse, actor, line, arrow, image, link, card y *_ref. Para casos de uso usa ellipse (caso de uso) y actor (content.text = nombre del actor).",
+    "REEMPLAZA el documento COMPLETO de un canvas (elementos y conexiones). Lee antes canvas.get para no perder elementos existentes: lo que omitas se borra. Tipos de elemento: sticky, text, rect, ellipse, actor, line, arrow, image, link, card y *_ref. Para casos de uso usa ellipse (caso de uso) y actor (content.text = nombre del actor); las conexiones con etiqueta \"<<include>>\" o \"<<extends>>\" se guardan como flechas discontinuas.",
     schema(
         json!({
             "canvas_id": { "type": "string" },
