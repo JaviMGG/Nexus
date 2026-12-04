@@ -1,7 +1,31 @@
+import { useQuery } from "@tanstack/react-query";
 import { CheckSquare } from "lucide-react";
-import type { CalendarEvent, Task } from "@/lib/types";
+import type { CalendarEvent, Project, Task } from "@/lib/types";
+import { invoke } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { EVENT_CHIP_CLASS } from "./calendar-utils";
+
+function useEventLinkLabel(event: CalendarEvent): string | null {
+  const tasks = useQuery({
+    queryKey: ["tasks", {}],
+    queryFn: () => invoke<Task[]>("tasks.list", { filter: {} }),
+    enabled: Boolean(event.task_id),
+  });
+  const projects = useQuery({
+    queryKey: ["projects", { include_archived: true }],
+    queryFn: () => invoke<Project[]>("projects.list", { include_archived: true }),
+    enabled: Boolean(event.project_id),
+  });
+  if (event.task_id) return tasks.data?.find((t) => t.id === event.task_id)?.title ?? null;
+  if (event.project_id) return projects.data?.find((p) => p.id === event.project_id)?.name ?? null;
+  return null;
+}
+
+export function EventLinkLabel({ event, className }: { event: CalendarEvent; className?: string }) {
+  const label = useEventLinkLabel(event);
+  if (!label) return null;
+  return <span className={cn("truncate text-[10px] opacity-70", className)}>{label}</span>;
+}
 
 export function EventChip({ event, onClick }: { event: CalendarEvent; onClick: () => void }) {
   return (
@@ -21,6 +45,7 @@ export function EventChip({ event, onClick }: { event: CalendarEvent; onClick: (
         <span className="shrink-0 tabular-nums opacity-80">{event.start_time}</span>
       )}
       <span className="truncate">{event.title}</span>
+      <EventLinkLabel event={event} className="ml-auto max-w-[40%] shrink-0" />
     </button>
   );
 }

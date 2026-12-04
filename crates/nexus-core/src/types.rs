@@ -362,18 +362,31 @@ pub struct CreateEvent {
     pub task_id: Option<Id>,
 }
 
+pub(crate) fn double_option<'de, D, T>(de: D) -> std::result::Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(de).map(Some)
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UpdateEvent {
     pub title: Option<String>,
     pub description: Option<String>,
     pub date: Option<String>,
     /// `null` borra la hora; ausente la conserva; cadena la fija.
+    #[serde(default, deserialize_with = "double_option")]
     pub start_time: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option")]
     pub end_time: Option<Option<String>>,
     pub all_day: Option<bool>,
     pub color: Option<EventColor>,
+    #[serde(default, deserialize_with = "double_option")]
     pub location: Option<Option<String>>,
+    #[serde(default, deserialize_with = "double_option")]
     pub project_id: Option<Option<Id>>,
+    #[serde(default, deserialize_with = "double_option")]
     pub task_id: Option<Option<Id>>,
 }
 
@@ -382,6 +395,7 @@ pub struct EventFilter {
     pub from: Option<String>,
     pub to: Option<String>,
     pub project_id: Option<Id>,
+    pub task_id: Option<Id>,
     pub include_deleted: Option<bool>,
 }
 
@@ -662,4 +676,19 @@ pub enum AppEvent {
         body: String,
         automation_id: Option<Id>,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UpdateEvent;
+
+    #[test]
+    fn update_event_null_clears_links_and_missing_keeps_them() {
+        let clear: UpdateEvent =
+            serde_json::from_str(r#"{"project_id":null,"task_id":null}"#).unwrap();
+        assert_eq!(clear.project_id, Some(None));
+        assert_eq!(clear.task_id, Some(None));
+        let keep: UpdateEvent = serde_json::from_str(r#"{"title":"x"}"#).unwrap();
+        assert_eq!(keep.project_id, None);
+    }
 }

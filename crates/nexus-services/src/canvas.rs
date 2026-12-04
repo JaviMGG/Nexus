@@ -60,8 +60,8 @@ pub struct CanvasService {
 }
 
 impl CanvasService {
-    pub async fn list(&self) -> Result<Vec<CanvasSummary>> {
-        repos::canvas::list(&self.db).await
+    pub async fn list(&self, project_id: Option<&str>) -> Result<Vec<CanvasSummary>> {
+        repos::canvas::list(&self.db, project_id).await
     }
 
     pub async fn get(&self, id: &str) -> Result<Canvas> {
@@ -78,12 +78,16 @@ impl CanvasService {
                 None => CanvasDocument::default(),
             },
         };
+        if let Some(p) = &data.project_id {
+            repos::projects::get(&self.db, p).await?;
+        }
         let document = validate_document(document)?;
         let now = now_str();
         let canvas = Canvas {
             id: new_id(),
             name,
             description,
+            project_id: data.project_id,
             document,
             created_at: now.clone(),
             updated_at: now,
@@ -107,9 +111,18 @@ impl CanvasService {
         if let Some(d) = &patch.description {
             validate::long_text(d, "la descripción", 2_000)?;
         }
-        let canvas =
-            repos::canvas::update_meta(&self.db, id, name.as_deref(), patch.description.as_deref())
-                .await?;
+        if let Some(Some(p)) = &patch.project_id {
+            repos::projects::get(&self.db, p).await?;
+        }
+        let project_id = patch.project_id.as_ref().map(|p| p.as_deref());
+        let canvas = repos::canvas::update_meta(
+            &self.db,
+            id,
+            name.as_deref(),
+            patch.description.as_deref(),
+            project_id,
+        )
+        .await?;
         self.audit(
             "updated",
             id,
@@ -146,6 +159,7 @@ impl CanvasService {
             id: new_id(),
             name: format!("{} (copia)", source.name),
             description: source.description,
+            project_id: source.project_id,
             document: doc,
             created_at: now.clone(),
             updated_at: now,
@@ -246,6 +260,7 @@ impl CanvasService {
                 description,
                 template: None,
                 document: Some(document),
+                project_id: None,
             },
             actor,
         )

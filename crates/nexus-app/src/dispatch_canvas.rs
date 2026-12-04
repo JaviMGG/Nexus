@@ -11,7 +11,10 @@ use crate::dispatch::{arg, ok, opt_arg};
 pub async fn dispatch(ctx: &AppContext, command: &str, payload: Value) -> Result<Value> {
     let s = &ctx.services;
     match command {
-        "list" => ok(s.canvas.list().await?),
+        "list" => {
+            let project_id: Option<String> = opt_arg(&payload, "project_id")?;
+            ok(s.canvas.list(project_id.as_deref()).await?)
+        }
         "get" => ok(s.canvas.get(&arg::<String>(&payload, "id")?).await?),
         "create" => {
             let c = s.canvas.create(arg(&payload, "data")?, "user").await?;
@@ -24,6 +27,7 @@ pub async fn dispatch(ctx: &AppContext, command: &str, payload: Value) -> Result
                 UpdateCanvas {
                     name: Some(arg(&payload, "name")?),
                     description: opt_arg(&payload, "description")?,
+                    project_id: None,
                 }
             } else {
                 arg(&payload, "data")?

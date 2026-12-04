@@ -57,6 +57,9 @@ pub async fn list(db: &Db, f: &EventFilter) -> Result<Vec<CalendarEvent>> {
     if let Some(p) = &f.project_id {
         qb.push(" AND project_id = ").push_bind(p);
     }
+    if let Some(t) = &f.task_id {
+        qb.push(" AND task_id = ").push_bind(t);
+    }
     qb.push(" ORDER BY date ASC, start_time IS NULL DESC, start_time ASC");
     let rows: Vec<EventRow> = qb.build_query_as().fetch_all(&db.pool).await.db()?;
     Ok(rows.into_iter().map(CalendarEvent::from).collect())

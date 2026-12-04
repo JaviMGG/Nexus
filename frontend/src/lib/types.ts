@@ -261,6 +261,7 @@ export interface EventFilter {
   from?: string;
   to?: string;
   project_id?: Id;
+  task_id?: Id;
   include_deleted?: boolean;
 }
 

@@ -10,12 +10,14 @@ import {
   ListTodo,
   Pencil,
   Plus,
+  Shapes,
   Target,
   Trash2,
   Undo2,
 } from "lucide-react";
 import { invoke } from "@/lib/api";
 import type { ActivityEvent, CreateNote, Note, ProjectDetail, Task } from "@/lib/types";
+import type { CanvasSummary } from "@/components/canvas/types";
 import { NOTE_KIND_LABEL, cn, formatDate, isOverdue, relativeTime } from "@/lib/utils";
 import { useToggleTask, useDeleteTask } from "@/hooks/useTaskMutations";
 import { Button } from "@/components/ui/button";
@@ -41,6 +43,7 @@ import { TaskCheckbox } from "@/components/tasks/TaskCheckbox";
 import { TaskDialog } from "@/components/tasks/TaskDialog";
 import { PriorityBadge, ProjectStatusBadge } from "@/components/tasks/StatusBadges";
 import { QueryError } from "@/components/tasks/QueryError";
+import { CreateCanvasDialog } from "@/pages/Canvas";
 
 export function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -52,6 +55,7 @@ export function ProjectDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [taskDialog, setTaskDialog] = useState<{ open: boolean; task: Task | null }>({ open: false, task: null });
   const [noteDialogOpen, setNoteDialogOpen] = useState(false);
+  const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState("");
 
   const detail = useQuery({
@@ -65,8 +69,15 @@ export function ProjectDetailPage() {
     enabled: Boolean(id),
   });
 
+  const canvases = useQuery({
+    queryKey: ["canvases", { project_id: id }],
+    queryFn: () => invoke<CanvasSummary[]>("canvas.list", { project_id: id }),
+    enabled: Boolean(id),
+  });
+
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["project", id] });
+    qc.invalidateQueries({ queryKey: ["canvases"] });
     qc.invalidateQueries({ queryKey: ["projects"] });
     qc.invalidateQueries({ queryKey: ["tasks"] });
     qc.invalidateQueries({ queryKey: ["notes"] });
@@ -89,6 +100,7 @@ export function ProjectDetailPage() {
     onSuccess: () => {
       toast.success("Proyecto eliminado");
       qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: ["canvases"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       navigate("/projects");
     },
@@ -188,6 +200,12 @@ export function ProjectDetailPage() {
             <FileText /> Notas
             {notes.data && (
               <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums">{notes.data.length}</span>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="canvas">
+            <Shapes /> Canvas
+            {canvases.data && (
+              <span className="rounded-full bg-muted px-1.5 text-[10px] tabular-nums">{canvases.data.length}</span>
             )}
           </TabsTrigger>
           <TabsTrigger value="activity">
@@ -320,6 +338,53 @@ export function ProjectDetailPage() {
           )}
         </TabsContent>
 
+        <TabsContent value="canvas">
+          <div className="mb-3 flex justify-end">
+            <Button size="sm" onClick={() => setCanvasDialogOpen(true)}>
+              <Plus /> Nuevo canvas
+            </Button>
+          </div>
+          {canvases.isLoading ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {Array.from({ length: 2 }).map((_, i) => (
+                <Skeleton key={i} className="h-24 rounded-xl" />
+              ))}
+            </div>
+          ) : canvases.isError ? (
+            <QueryError error={canvases.error} onRetry={() => canvases.refetch()} />
+          ) : (canvases.data ?? []).length === 0 ? (
+            <EmptyState
+              icon={Shapes}
+              title="Sin canvas en este proyecto"
+              description="Usa pizarras para mapear ideas, flujos o arquitectura de este proyecto."
+              action={
+                <Button size="sm" onClick={() => setCanvasDialogOpen(true)}>
+                  <Plus /> Nuevo canvas
+                </Button>
+              }
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {canvases.data!.map((c) => (
+                <Card
+                  key={c.id}
+                  onClick={() => navigate(`/canvas/${c.id}`)}
+                  className="cursor-pointer p-4 transition-all hover:border-ring/50 hover:shadow animate-fade-in"
+                >
+                  <div className="mb-1.5 flex items-center gap-2">
+                    <Shapes className="h-4 w-4 shrink-0 text-primary" />
+                    <h3 className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</h3>
+                  </div>
+                  <p className="line-clamp-2 text-xs text-muted-foreground">{c.description || "Sin descripción"}</p>
+                  <p className="mt-2 text-[11px] text-muted-foreground">
+                    {c.element_count} elementos · {c.edge_count} conexiones · {relativeTime(c.updated_at)}
+                  </p>
+                </Card>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
         <TabsContent value="activity">
           <Card>
             <CardContent className="p-4">
@@ -372,6 +437,7 @@ export function ProjectDetailPage() {
         defaultProjectId={p.id}
       />
       <NoteDialog open={noteDialogOpen} onOpenChange={setNoteDialogOpen} projectId={p.id} />
+      <CreateCanvasDialog open={canvasDialogOpen} onClose={() => setCanvasDialogOpen(false)} projectId={p.id} />
       {deleteTaskDialog}
 
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>

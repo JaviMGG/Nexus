@@ -25,6 +25,7 @@ impl EventService {
         data.description = validate::long_text(&data.description, "la descripción", 20_000)?;
         data.location = validate::long_text(data.location.trim(), "la ubicación", 300)?;
         normalize_times(&mut data.start_time, &mut data.end_time, data.all_day)?;
+        validate_link(data.project_id.as_deref(), data.task_id.as_deref())?;
         if let Some(p) = &data.project_id {
             repos::projects::get(&self.db, p).await?;
         }
@@ -52,6 +53,15 @@ impl EventService {
         actor: &str,
     ) -> Result<CalendarEvent> {
         let before = repos::events::get(&self.db, id).await?;
+        let final_project = match &patch.project_id {
+            Some(v) => v.as_deref(),
+            None => before.project_id.as_deref(),
+        };
+        let final_task = match &patch.task_id {
+            Some(v) => v.as_deref(),
+            None => before.task_id.as_deref(),
+        };
+        validate_link(final_project, final_task)?;
         if let Some(t) = &patch.title {
             patch.title = Some(validate::title(t, "el título")?);
         }
@@ -141,6 +151,15 @@ fn event_date(s: &str) -> Result<String> {
     chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
         .map(|d| d.format("%Y-%m-%d").to_string())
         .map_err(|_| NexusError::validation(format!("fecha inválida: {s} (usa YYYY-MM-DD)")))
+}
+
+fn validate_link(project_id: Option<&str>, task_id: Option<&str>) -> Result<()> {
+    if project_id.is_some() && task_id.is_some() {
+        return Err(NexusError::validation(
+            "un evento solo puede vincularse a una tarea o a un proyecto",
+        ));
+    }
+    Ok(())
 }
 
 fn event_time(s: &str) -> Result<String> {

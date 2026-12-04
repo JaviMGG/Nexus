@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { EVENT_DOT_CLASS } from "./calendar-utils";
+import { EventLinkLabel } from "./EventChip";
 
 interface DayDialogProps {
   open: boolean;
@@ -62,6 +63,7 @@ export function DayDialog({
               <span className={cn("mt-1 size-2.5 shrink-0 rounded-full", EVENT_DOT_CLASS[e.color])} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{e.title}</span>
+                <EventLinkLabel event={e} className="mt-0.5 block" />
                 <span className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
                   <span>{e.all_day ? "Todo el día" : [e.start_time, e.end_time].filter(Boolean).join(" – ") || "Sin hora"}</span>
                   {e.location && (

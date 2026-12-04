@@ -4,11 +4,11 @@
 //! filesystem: solo la API de servicios validada.
 
 mod builtins;
+mod schema;
 mod tools_automations;
 mod tools_canvas;
 mod tools_databases;
 mod tools_meals;
-mod schema;
 
 use std::collections::HashMap;
 use std::sync::Arc;

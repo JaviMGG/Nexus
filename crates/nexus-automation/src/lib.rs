@@ -10,8 +10,8 @@ pub mod flow;
 pub mod manager;
 pub mod runner;
 pub mod templates;
-pub mod trigger_fields;
 mod tools_bridge;
+pub mod trigger_fields;
 pub mod triggers;
 pub mod validation;
 

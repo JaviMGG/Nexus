@@ -47,6 +47,7 @@ define_tool!(
             description,
             template,
             document: None,
+            project_id: None,
         };
         val(ctx.services.canvas.create(data, &ctx.actor()).await?)
     }

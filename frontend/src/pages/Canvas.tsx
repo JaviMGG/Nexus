@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -21,26 +21,63 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { CanvasEditor } from "@/components/canvas/CanvasEditor";
 import type { Canvas, CanvasSummary, CanvasTemplateInfo } from "@/components/canvas/types";
+import type { Project } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
 // Lista de canvases
 // ---------------------------------------------------------------------------
 
-function CreateDialog({
+const NO_PROJECT = "__ninguno__";
+
+function useProjectOptions() {
+  return useQuery({
+    queryKey: ["projects", { include_archived: true }],
+    queryFn: () => invoke<Project[]>("projects.list", { include_archived: true }),
+  });
+}
+
+function ProjectSelect({ value, onChange }: { value: string | null; onChange: (id: string | null) => void }) {
+  const projects = useProjectOptions();
+  return (
+    <Select value={value ?? NO_PROJECT} onValueChange={(v) => onChange(v === NO_PROJECT ? null : v)}>
+      <SelectTrigger>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NO_PROJECT}>Ninguno</SelectItem>
+        {(projects.data ?? []).map((p) => (
+          <SelectItem key={p.id} value={p.id}>
+            {p.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+export function CreateCanvasDialog({
   open,
   onClose,
+  projectId = null,
 }: {
   open: boolean;
   onClose: () => void;
+  projectId?: string | null;
 }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [template, setTemplate] = useState("mind_map");
+  const [project, setProject] = useState<string | null>(projectId);
+
+  useEffect(() => {
+    if (open) setProject(projectId);
+  }, [open, projectId]);
 
   const templates = useQuery({
     queryKey: ["canvas-templates"],
@@ -52,7 +89,12 @@ function CreateDialog({
   const create = useMutation({
     mutationFn: () =>
       invoke<Canvas>("canvas.create", {
-        data: { name: name.trim() || "Canvas sin título", description: description.trim(), template },
+        data: {
+          name: name.trim() || "Canvas sin título",
+          description: description.trim(),
+          template,
+          project_id: project,
+        },
       }),
     onSuccess: (c) => {
       qc.invalidateQueries({ queryKey: ["canvases"] });
@@ -80,6 +122,10 @@ function CreateDialog({
           <div className="space-y-1.5">
             <Label>Descripción (opcional)</Label>
             <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="¿Para qué es esta pizarra?" />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Proyecto (opcional)</Label>
+            <ProjectSelect value={project} onChange={setProject} />
           </div>
           <div className="space-y-1.5">
             <Label>Plantilla</Label>
@@ -115,7 +161,7 @@ function CreateDialog({
   );
 }
 
-function RenameDialog({
+function PropertiesDialog({
   canvas,
   onClose,
 }: {
@@ -125,20 +171,25 @@ function RenameDialog({
   const qc = useQueryClient();
   const [name, setName] = useState(canvas?.name ?? "");
   const [description, setDescription] = useState(canvas?.description ?? "");
+  const [project, setProject] = useState<string | null>(canvas?.project_id ?? null);
   const rename = useMutation({
-    mutationFn: () => invoke("canvas.update", { id: canvas!.id, data: { name: name.trim(), description: description.trim() } }),
+    mutationFn: () =>
+      invoke("canvas.update", {
+        id: canvas!.id,
+        data: { name: name.trim(), description: description.trim(), project_id: project },
+      }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["canvases"] });
       toast.success("Canvas actualizado");
       onClose();
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "No se pudo renombrar"),
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "No se pudo guardar"),
   });
   return (
     <Dialog open={canvas != null} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Renombrar canvas</DialogTitle>
+          <DialogTitle>Propiedades del canvas</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
@@ -148,6 +199,10 @@ function RenameDialog({
           <div className="space-y-1.5">
             <Label>Descripción</Label>
             <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Proyecto</Label>
+            <ProjectSelect value={project} onChange={setProject} />
           </div>
         </div>
         <DialogFooter>
@@ -170,6 +225,9 @@ function CanvasList() {
     queryKey: ["canvases"],
     queryFn: () => invoke<CanvasSummary[]>("canvas.list"),
   });
+  const projects = useProjectOptions();
+  const projectName = (projectId: string | null) =>
+    projectId ? projects.data?.find((p) => p.id === projectId)?.name ?? null : null;
 
   const duplicate = useMutation({
     mutationFn: (id: string) => invoke<Canvas>("canvas.duplicate", { id }),
@@ -275,6 +333,9 @@ function CanvasList() {
                 <div className="min-w-0 flex-1">
                   <h3 className="truncate text-sm font-semibold">{c.name}</h3>
                   <p className="mt-0.5 line-clamp-2 min-h-8 text-xs text-muted-foreground">{c.description || "Sin descripción"}</p>
+                  {projectName(c.project_id) && (
+                    <p className="mt-1 truncate text-[11px] font-medium text-primary">{projectName(c.project_id)}</p>
+                  )}
                 </div>
               </div>
               <div className="mt-3 flex items-center justify-between text-[11px] text-muted-foreground">
@@ -287,7 +348,7 @@ function CanvasList() {
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  title="Renombrar"
+                  title="Propiedades"
                   onClick={(e) => {
                     e.stopPropagation();
                     setRenameTarget(c);
@@ -325,9 +386,9 @@ function CanvasList() {
         </div>
       )}
 
-      <CreateDialog open={createOpen} onClose={() => setCreateOpen(false)} />
+      <CreateCanvasDialog open={createOpen} onClose={() => setCreateOpen(false)} />
       {renameTarget && (
-        <RenameDialog key={renameTarget.id} canvas={renameTarget} onClose={() => setRenameTarget(null)} />
+        <PropertiesDialog key={renameTarget.id} canvas={renameTarget} onClose={() => setRenameTarget(null)} />
       )}
       <Dialog open={deleteTarget != null} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <DialogContent className="max-w-md">

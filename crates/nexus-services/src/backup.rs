@@ -46,7 +46,7 @@ impl BackupService {
         // los bytes de los adjuntos viven en <data_dir>/files y se incluyen
         // en los backups SQLite completos, no en el JSON).
         let mut canvases = Vec::new();
-        for c in repos::canvas::list(&self.db).await? {
+        for c in repos::canvas::list(&self.db, None).await? {
             canvases.push(repos::canvas::get(&self.db, &c.id).await?);
         }
         let mut databases = Vec::new();

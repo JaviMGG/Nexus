@@ -370,6 +370,7 @@ define_tool!(EventsList, "events.list", Risk::Read,
         "from": { "type": "string", "description": "Fecha inicial YYYY-MM-DD (inclusive)" },
         "to": { "type": "string", "description": "Fecha final YYYY-MM-DD (inclusive)" },
         "project_id": { "type": "string" },
+        "task_id": { "type": "string" },
         "include_deleted": { "type": "boolean" }
     }), &[]),
     |args, ctx| {
@@ -527,7 +528,7 @@ define_tool!(
     schema(json!({}), &[]),
     |args, ctx| {
         let _ = args;
-        val(ctx.services.canvas.list().await?)
+        val(ctx.services.canvas.list(None).await?)
     }
 );
 

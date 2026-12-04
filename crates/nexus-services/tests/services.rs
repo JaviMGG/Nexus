@@ -712,6 +712,121 @@ async fn event_undo_delete_and_update() {
 }
 
 #[tokio::test]
+async fn event_link_is_task_or_project_never_both() {
+    let s = setup().await;
+    let t = s
+        .tasks
+        .create(
+            CreateTask {
+                title: "Entregar informe".into(),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    let p = s
+        .projects
+        .create(
+            CreateProject {
+                name: "NEXUS".into(),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+
+    let both = s
+        .events
+        .create(
+            CreateEvent {
+                title: "Doble".into(),
+                date: "2026-11-20".into(),
+                project_id: Some(p.id.clone()),
+                task_id: Some(t.id.clone()),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await;
+    assert!(matches!(both, Err(NexusError::Validation(_))));
+
+    let e = s
+        .events
+        .create(
+            CreateEvent {
+                title: "Con tarea".into(),
+                date: "2026-11-20".into(),
+                task_id: Some(t.id.clone()),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    assert_eq!(e.task_id.as_deref(), Some(t.id.as_str()));
+    assert!(e.project_id.is_none());
+
+    let err = s
+        .events
+        .update(
+            &e.id,
+            UpdateEvent {
+                project_id: Some(Some(p.id.clone())),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await;
+    assert!(matches!(err, Err(NexusError::Validation(_))));
+    assert_eq!(
+        s.events.get(&e.id).await.unwrap().task_id.as_deref(),
+        Some(t.id.as_str())
+    );
+
+    let linked = s
+        .events
+        .update(
+            &e.id,
+            UpdateEvent {
+                task_id: Some(None),
+                project_id: Some(Some(p.id.clone())),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    assert_eq!(linked.project_id.as_deref(), Some(p.id.as_str()));
+    assert!(linked.task_id.is_none());
+
+    let by_task = s
+        .events
+        .list(EventFilter {
+            task_id: Some(t.id.clone()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(by_task.is_empty());
+
+    let unlinked = s
+        .events
+        .update(
+            &e.id,
+            UpdateEvent {
+                project_id: Some(None),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    assert!(unlinked.project_id.is_none() && unlinked.task_id.is_none());
+}
+
+#[tokio::test]
 async fn heuristic_capture_without_ai() {
     let r = nexus_services::capture::heuristic_capture(
         "Tengo que preparar el portfolio antes del viernes",

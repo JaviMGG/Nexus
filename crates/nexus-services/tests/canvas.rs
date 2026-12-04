@@ -64,6 +64,7 @@ async fn canvas_crud() {
                 name: "  Mi pizarra  ".into(),
                 description: "notas".into(),
                 template: None,
+                project_id: None,
                 document: None,
             },
             "user",
@@ -83,6 +84,7 @@ async fn canvas_crud() {
             UpdateCanvas {
                 name: Some("Renombrada".into()),
                 description: None,
+                project_id: None,
             },
             "user",
         )
@@ -91,7 +93,7 @@ async fn canvas_crud() {
     assert_eq!(up.name, "Renombrada");
     assert_eq!(up.description, "notas");
 
-    let list = s.canvas.list().await.unwrap();
+    let list = s.canvas.list(None).await.unwrap();
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].element_count, 0);
 
@@ -102,6 +104,7 @@ async fn canvas_crud() {
                 name: "   ".into(),
                 description: String::new(),
                 template: None,
+                project_id: None,
                 document: None,
             },
             "user",
@@ -124,6 +127,7 @@ async fn duplicate_has_new_ids_and_keeps_links() {
                 name: "Original".into(),
                 description: String::new(),
                 template: None,
+                project_id: None,
                 document: Some(doc),
             },
             "user",
@@ -159,6 +163,7 @@ async fn save_and_reload_document_identical() {
                 name: "Doc".into(),
                 description: String::new(),
                 template: None,
+                project_id: None,
                 document: None,
             },
             "user",
@@ -187,6 +192,7 @@ async fn invalid_element_type_rejected() {
                 name: "X".into(),
                 description: String::new(),
                 template: None,
+                project_id: None,
                 document: Some(doc),
             },
             "user",
@@ -206,6 +212,7 @@ async fn edge_to_missing_element_rejected() {
                 name: "X".into(),
                 description: String::new(),
                 template: None,
+                project_id: None,
                 document: None,
             },
             "user",
@@ -264,6 +271,7 @@ async fn all_templates_are_valid_documents() {
                 name: "Mapa".into(),
                 description: String::new(),
                 template: Some("mind_map".into()),
+                project_id: None,
                 document: None,
             },
             "user",
@@ -285,6 +293,7 @@ async fn export_json_structure() {
                 name: "Export".into(),
                 description: "desc".into(),
                 template: None,
+                project_id: None,
                 document: Some(sample_doc()),
             },
             "user",
@@ -311,6 +320,7 @@ async fn import_json_valid_creates_new_canvas() {
                 name: "Base".into(),
                 description: String::new(),
                 template: None,
+                project_id: None,
                 document: Some(sample_doc()),
             },
             "user",
@@ -334,7 +344,7 @@ async fn import_json_valid_creates_new_canvas() {
         .await
         .unwrap();
     assert_eq!(imported2.name, "Desde archivo");
-    assert_eq!(s.canvas.list().await.unwrap().len(), 3);
+    assert_eq!(s.canvas.list(None).await.unwrap().len(), 3);
 }
 
 #[tokio::test]
@@ -396,6 +406,7 @@ async fn delete_canvas_removes_from_list_and_get() {
                 name: "Borrar".into(),
                 description: String::new(),
                 template: None,
+                project_id: None,
                 document: None,
             },
             "user",
@@ -403,7 +414,7 @@ async fn delete_canvas_removes_from_list_and_get() {
         .await
         .unwrap();
     s.canvas.delete(&c.id, "user").await.unwrap();
-    assert!(s.canvas.list().await.unwrap().is_empty());
+    assert!(s.canvas.list(None).await.unwrap().is_empty());
     let err = s.canvas.get(&c.id).await.unwrap_err();
     assert!(matches!(err, NexusError::NotFound(_)));
     let err = s.canvas.delete(&c.id, "user").await.unwrap_err();
@@ -445,6 +456,7 @@ async fn task_ref_with_real_task() {
                 name: "Refs".into(),
                 description: String::new(),
                 template: None,
+                project_id: None,
                 document: Some(doc),
             },
             "user",
@@ -541,6 +553,7 @@ async fn mutations_recorded_in_activity() {
                 name: "Auditoría".into(),
                 description: String::new(),
                 template: None,
+                project_id: None,
                 document: None,
             },
             "user",
@@ -582,4 +595,157 @@ fn uml_relation_labels_force_dashed_arrow() {
             "la etiqueta {label} debe dar estilo discontinuo"
         );
     }
+}
+
+async fn new_project(s: &Services, name: &str) -> Project {
+    s.projects
+        .create(
+            CreateProject {
+                name: name.into(),
+                description: String::new(),
+                status: None,
+                priority: None,
+                goal: String::new(),
+            },
+            "user",
+        )
+        .await
+        .unwrap()
+}
+
+fn canvas_for(name: &str, project_id: Option<String>) -> CreateCanvas {
+    CreateCanvas {
+        name: name.into(),
+        description: String::new(),
+        template: None,
+        document: None,
+        project_id,
+    }
+}
+
+#[tokio::test]
+async fn canvas_belongs_to_project_and_can_be_filtered() {
+    let s = setup().await;
+    let p1 = new_project(&s, "Proyecto uno").await;
+    let p2 = new_project(&s, "Proyecto dos").await;
+
+    let a = s
+        .canvas
+        .create(canvas_for("A", Some(p1.id.clone())), "user")
+        .await
+        .unwrap();
+    assert_eq!(a.project_id.as_deref(), Some(p1.id.as_str()));
+    s.canvas
+        .create(canvas_for("B", Some(p1.id.clone())), "user")
+        .await
+        .unwrap();
+    let sin = s
+        .canvas
+        .create(canvas_for("C", None), "user")
+        .await
+        .unwrap();
+    assert!(sin.project_id.is_none());
+
+    assert_eq!(s.canvas.list(None).await.unwrap().len(), 3);
+    let del_p1 = s.canvas.list(Some(&p1.id)).await.unwrap();
+    assert_eq!(del_p1.len(), 2);
+    assert!(del_p1
+        .iter()
+        .all(|c| c.project_id.as_deref() == Some(p1.id.as_str())));
+    assert!(s.canvas.list(Some(&p2.id)).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn canvas_with_missing_project_rejected() {
+    let s = setup().await;
+    let err = s
+        .canvas
+        .create(canvas_for("X", Some("no-existe".into())), "user")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, NexusError::NotFound(_)));
+    assert!(s.canvas.list(None).await.unwrap().is_empty());
+
+    let c = s
+        .canvas
+        .create(canvas_for("Y", None), "user")
+        .await
+        .unwrap();
+    let err = s
+        .canvas
+        .update(
+            &c.id,
+            UpdateCanvas {
+                project_id: Some(Some("no-existe".into())),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, NexusError::NotFound(_)));
+    assert!(s.canvas.get(&c.id).await.unwrap().project_id.is_none());
+}
+
+#[tokio::test]
+async fn canvas_project_can_be_changed_and_unlinked() {
+    let s = setup().await;
+    let p1 = new_project(&s, "Uno").await;
+    let p2 = new_project(&s, "Dos").await;
+    let c = s
+        .canvas
+        .create(canvas_for("Mapa", Some(p1.id.clone())), "user")
+        .await
+        .unwrap();
+
+    let moved = s
+        .canvas
+        .update(
+            &c.id,
+            UpdateCanvas {
+                project_id: Some(Some(p2.id.clone())),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    assert_eq!(moved.project_id.as_deref(), Some(p2.id.as_str()));
+    assert_eq!(moved.name, "Mapa");
+
+    let renamed = s
+        .canvas
+        .update(
+            &c.id,
+            UpdateCanvas {
+                name: Some("Mapa 2".into()),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    assert_eq!(renamed.project_id.as_deref(), Some(p2.id.as_str()));
+
+    let unlinked: UpdateCanvas = serde_json::from_value(json!({"project_id": null})).unwrap();
+    assert!(matches!(unlinked.project_id, Some(None)));
+    let unlinked = s.canvas.update(&c.id, unlinked, "user").await.unwrap();
+    assert!(unlinked.project_id.is_none());
+    assert!(s.canvas.list(Some(&p2.id)).await.unwrap().is_empty());
+    assert_eq!(s.canvas.list(None).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn deleting_project_unlinks_its_canvases() {
+    let s = setup().await;
+    let p = new_project(&s, "Desaparece").await;
+    let c = s
+        .canvas
+        .create(canvas_for("Ligado", Some(p.id.clone())), "user")
+        .await
+        .unwrap();
+    s.projects.delete(&p.id, "user").await.unwrap();
+    let after = s.canvas.get(&c.id).await.unwrap();
+    assert!(after.project_id.is_none());
+    assert_eq!(s.canvas.list(None).await.unwrap().len(), 1);
 }

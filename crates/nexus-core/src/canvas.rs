@@ -170,6 +170,7 @@ pub struct Canvas {
     pub id: Id,
     pub name: String,
     pub description: String,
+    pub project_id: Option<Id>,
     pub document: CanvasDocument,
     pub created_at: String,
     pub updated_at: String,
@@ -181,6 +182,7 @@ pub struct CanvasSummary {
     pub id: Id,
     pub name: String,
     pub description: String,
+    pub project_id: Option<Id>,
     pub element_count: i64,
     pub edge_count: i64,
     pub created_at: String,
@@ -196,12 +198,17 @@ pub struct CreateCanvas {
     #[serde(default)]
     pub template: Option<String>,
     pub document: Option<CanvasDocument>,
+    #[serde(default)]
+    pub project_id: Option<Id>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UpdateCanvas {
     pub name: Option<String>,
     pub description: Option<String>,
+    /// `null` desasocia el canvas del proyecto; ausente lo conserva.
+    #[serde(default, deserialize_with = "crate::types::double_option")]
+    pub project_id: Option<Option<Id>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

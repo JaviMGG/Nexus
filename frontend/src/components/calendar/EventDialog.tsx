@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Check, Trash2 } from "lucide-react";
 import { invoke } from "@/lib/api";
-import type { CalendarEvent, CreateEvent, EventColor, Project, UpdateEvent } from "@/lib/types";
+import type { CalendarEvent, CreateEvent, EventColor, Project, Task, UpdateEvent } from "@/lib/types";
 import { EVENT_COLORS } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { EVENT_SWATCH_CLASS } from "./calendar-utils";
 
 const NONE = "__none__";
+
+type LinkKind = "none" | "project" | "task";
 
 interface EventDialogProps {
   open: boolean;
@@ -74,12 +76,22 @@ function EventForm({
   const [endTime, setEndTime] = useState(event?.end_time ?? "");
   const [color, setColor] = useState<EventColor>(event?.color ?? "primary");
   const [location, setLocation] = useState(event?.location ?? "");
-  const [projectId, setProjectId] = useState<string>(event?.project_id ?? NONE);
+  const [linkKind, setLinkKind] = useState<LinkKind>(
+    event?.task_id ? "task" : event?.project_id ? "project" : "none",
+  );
+  const [linkId, setLinkId] = useState<string>(event?.task_id ?? event?.project_id ?? NONE);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const projects = useQuery({
     queryKey: ["projects", { include_archived: false }],
     queryFn: () => invoke<Project[]>("projects.list", { include_archived: false }),
+    enabled: linkKind === "project",
+  });
+
+  const tasks = useQuery({
+    queryKey: ["tasks", {}],
+    queryFn: () => invoke<Task[]>("tasks.list", { filter: {} }),
+    enabled: linkKind === "task",
   });
 
   const invalidate = () => {
@@ -128,7 +140,15 @@ function EventForm({
       toast.error("La fecha es obligatoria");
       return;
     }
-    const pid = projectId === NONE ? null : projectId;
+    if (linkKind !== "none" && linkId === NONE) {
+      toast.error(linkKind === "project" ? "Elige un proyecto" : "Elige una tarea");
+      return;
+    }
+    const linkedId = linkKind === "none" || linkId === NONE ? null : linkId;
+    const links = {
+      project_id: linkKind === "project" ? linkedId : null,
+      task_id: linkKind === "task" ? linkedId : null,
+    };
     const times = allDay
       ? { start_time: null, end_time: null }
       : { start_time: startTime || null, end_time: endTime || null };
@@ -141,7 +161,7 @@ function EventForm({
         ...times,
         color,
         location: location.trim() || null,
-        project_id: pid,
+        ...links,
       });
     } else {
       create.mutate({
@@ -152,7 +172,7 @@ function EventForm({
         ...times,
         color,
         location: location.trim(),
-        project_id: pid,
+        ...links,
       });
     }
   };
@@ -229,21 +249,50 @@ function EventForm({
             placeholder="p. ej. Sala 2, Meet…"
           />
         </div>
-        <div className="space-y-1.5">
-          <Label>Proyecto</Label>
-          <Select value={projectId} onValueChange={setProjectId} disabled={projects.isLoading}>
-            <SelectTrigger>
-              <SelectValue placeholder="Ninguno" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NONE}>Ninguno</SelectItem>
-              {(projects.data ?? []).map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="col-span-2 space-y-1.5">
+          <Label>Vincular a</Label>
+          <div className="grid grid-cols-2 gap-2">
+            <Select
+              value={linkKind}
+              onValueChange={(v) => {
+                setLinkKind(v as LinkKind);
+                setLinkId(NONE);
+              }}
+            >
+              <SelectTrigger aria-label="Tipo de vínculo">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Ninguno</SelectItem>
+                <SelectItem value="project">Proyecto</SelectItem>
+                <SelectItem value="task">Tarea</SelectItem>
+              </SelectContent>
+            </Select>
+            {linkKind !== "none" && (
+              <Select
+                value={linkId}
+                onValueChange={setLinkId}
+                disabled={linkKind === "project" ? projects.isLoading : tasks.isLoading}
+              >
+                <SelectTrigger aria-label={linkKind === "project" ? "Proyecto" : "Tarea"}>
+                  <SelectValue placeholder={linkKind === "project" ? "Elige un proyecto" : "Elige una tarea"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {linkKind === "project"
+                    ? (projects.data ?? []).map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.name}
+                        </SelectItem>
+                      ))
+                    : (tasks.data ?? []).map((t) => (
+                        <SelectItem key={t.id} value={t.id}>
+                          {t.title}
+                        </SelectItem>
+                      ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
         </div>
       </div>
       <div className="space-y-1.5">

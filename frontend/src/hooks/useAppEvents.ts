@@ -8,7 +8,7 @@ import { AGENT_LABEL } from "@/lib/utils";
 
 const ENTITY_KEYS: Record<string, string[]> = {
   task: ["tasks", "dashboard", "projects"],
-  project: ["projects", "dashboard", "tasks"],
+  project: ["projects", "dashboard", "tasks", "canvases"],
   note: ["notes", "dashboard", "projects"],
   event: ["events", "dashboard"],
   inbox: ["inbox", "dashboard"],

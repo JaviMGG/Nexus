@@ -119,12 +119,19 @@ pub async fn write(db: &Db, p: &Project) -> Result<()> {
 }
 
 pub async fn soft_delete(db: &Db, id: &str) -> Result<()> {
+    let mut tx = db.pool.begin().await.db()?;
     sqlx::query("UPDATE projects SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL")
         .bind(now_str())
         .bind(id)
-        .execute(&db.pool)
+        .execute(&mut *tx)
         .await
         .db()?;
+    sqlx::query("UPDATE canvases SET project_id = NULL WHERE project_id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .db()?;
+    tx.commit().await.db()?;
     Ok(())
 }
 

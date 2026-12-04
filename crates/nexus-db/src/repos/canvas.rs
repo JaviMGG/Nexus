@@ -10,6 +10,7 @@ struct CanvasRow {
     id: String,
     name: String,
     description: String,
+    project_id: Option<String>,
     document_json: String,
     created_at: String,
     updated_at: String,
@@ -25,6 +26,7 @@ impl TryFrom<CanvasRow> for Canvas {
             id: r.id,
             name: r.name,
             description: r.description,
+            project_id: r.project_id,
             document,
             created_at: r.created_at,
             updated_at: r.updated_at,
@@ -38,12 +40,13 @@ fn json_string<T: serde::Serialize>(v: &T) -> Result<String> {
 
 pub async fn create(db: &Db, c: &Canvas) -> Result<Canvas> {
     sqlx::query(
-        "INSERT INTO canvases (id, name, description, document_json, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO canvases (id, name, description, project_id, document_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&c.id)
     .bind(&c.name)
     .bind(&c.description)
+    .bind(&c.project_id)
     .bind(json_string(&c.document)?)
     .bind(&c.created_at)
     .bind(&c.updated_at)
@@ -65,11 +68,15 @@ pub async fn get(db: &Db, id: &str) -> Result<Canvas> {
         .ok_or_else(|| NexusError::not_found("canvas", id))
 }
 
-pub async fn list(db: &Db) -> Result<Vec<CanvasSummary>> {
+pub async fn list(db: &Db, project_id: Option<&str>) -> Result<Vec<CanvasSummary>> {
     let rows = sqlx::query(
-        "SELECT id, name, description, document_json, created_at, updated_at
-         FROM canvases WHERE deleted_at IS NULL ORDER BY updated_at DESC",
+        "SELECT id, name, description, project_id, document_json, created_at, updated_at
+         FROM canvases
+         WHERE deleted_at IS NULL AND (? IS NULL OR project_id = ?)
+         ORDER BY updated_at DESC",
     )
+    .bind(project_id)
+    .bind(project_id)
     .fetch_all(&db.pool)
     .await
     .db()?;
@@ -82,6 +89,7 @@ pub async fn list(db: &Db) -> Result<Vec<CanvasSummary>> {
                 id: r.try_get("id").db()?,
                 name: r.try_get("name").db()?,
                 description: r.try_get("description").db()?,
+                project_id: r.try_get("project_id").db()?,
                 element_count: doc.elements.len() as i64,
                 edge_count: doc.edges.len() as i64,
                 created_at: r.try_get("created_at").db()?,
@@ -96,6 +104,7 @@ pub async fn update_meta(
     id: &str,
     name: Option<&str>,
     description: Option<&str>,
+    project_id: Option<Option<&str>>,
 ) -> Result<Canvas> {
     let mut c = get(db, id).await?;
     if let Some(n) = name {
@@ -104,10 +113,14 @@ pub async fn update_meta(
     if let Some(d) = description {
         c.description = d.to_string();
     }
+    if let Some(p) = project_id {
+        c.project_id = p.map(str::to_string);
+    }
     c.updated_at = now_str();
-    sqlx::query("UPDATE canvases SET name=?, description=?, updated_at=? WHERE id=?")
+    sqlx::query("UPDATE canvases SET name=?, description=?, project_id=?, updated_at=? WHERE id=?")
         .bind(&c.name)
         .bind(&c.description)
+        .bind(&c.project_id)
         .bind(&c.updated_at)
         .bind(id)
         .execute(&db.pool)

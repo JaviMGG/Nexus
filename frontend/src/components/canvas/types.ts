@@ -69,6 +69,7 @@ export interface Canvas {
   id: string;
   name: string;
   description: string;
+  project_id: string | null;
   document: CanvasDocument;
   created_at: string;
   updated_at: string;
@@ -78,6 +79,7 @@ export interface CanvasSummary {
   id: string;
   name: string;
   description: string;
+  project_id: string | null;
   element_count: number;
   edge_count: number;
   created_at: string;
