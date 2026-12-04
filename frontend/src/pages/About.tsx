@@ -33,7 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 
-const APP_VERSION = "0.1.4";
+const APP_VERSION = "0.1.5";
 
 // ---------------------------------------------------------------------------
 // Piezas reutilizables
