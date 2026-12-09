@@ -819,7 +819,7 @@ mod tests {
     fn registry_has_all_tools_with_schemas() {
         let registry = ToolRegistry::with_defaults();
         let names = registry.names();
-        assert_eq!(names.len(), 33 + 4 + 2 + 3 + 4);
+        assert_eq!(names.len(), 33 + 4 + 2 + 3 + 4 + 4);
         for name in &names {
             let tool = registry.get(name).unwrap();
             let spec = tool.spec();

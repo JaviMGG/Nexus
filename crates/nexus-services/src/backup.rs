@@ -50,7 +50,7 @@ impl BackupService {
             canvases.push(repos::canvas::get(&self.db, &c.id).await?);
         }
         let mut databases = Vec::new();
-        for d in repos::databases::list_databases(&self.db).await? {
+        for d in repos::databases::list_databases(&self.db, None).await? {
             let detail = crate::databases::DatabaseService {
                 db: self.db.clone(),
             }
@@ -137,6 +137,7 @@ impl BackupService {
 
         let result = async {
             sqlx::query("BEGIN").execute(&mut *conn).await.db()?;
+            sqlx::query("PRAGMA defer_foreign_keys = ON").execute(&mut *conn).await.db()?;
             // Verificación mínima de esquema compatible.
             let check: Option<String> =
                 sqlx::query("SELECT name FROM backup.sqlite_master WHERE type='table' AND name='tasks'")
@@ -151,8 +152,9 @@ impl BackupService {
                 "chat_messages", "conversations", "tool_calls", "approvals", "agent_runs", "activity_events",
                 "automation_step_logs", "automation_approvals", "automation_executions", "automation_fired_marks", "automations",
                 "shopping_items", "shopping_lists", "meal_plan_entries", "menu_templates", "pantry_items", "recipes",
-                "db_views", "db_records", "db_fields", "databases",
+                "db_views", "db_records", "db_fields", "databases", "db_bases",
                 "canvases",
+                "vault_entries", "vault_meta",
                 "inbox_items", "events", "notes_fts", "notes", "tasks", "projects",
                 "files",
             ] {

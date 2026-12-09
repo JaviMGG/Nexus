@@ -2,8 +2,9 @@
 //! import/export, plantillas, referencias cruzadas e IA opcional (propuestas).
 
 use nexus_core::{
-    CreateDatabase, CreateDbField, CreateDbRecord, CreateDbView, DbFieldKind, ImportRequest,
-    NexusError, RecordQuery, Result, UpdateDatabase, UpdateDbField, UpdateDbRecord, UpdateDbView,
+    CreateDatabase, CreateDbBase, CreateDbField, CreateDbRecord, CreateDbView, DbFieldKind,
+    ImportRequest, NexusError, RecordQuery, Result, UpdateDatabase, UpdateDbBase, UpdateDbField,
+    UpdateDbRecord, UpdateDbView,
 };
 use nexus_services::databases::DatabaseService;
 use serde_json::{json, Value};
@@ -34,7 +35,32 @@ Usa SOLO ids de la lista; máximo 20 pares; si no hay duplicados claros devuelve
 pub async fn dispatch(ctx: &AppContext, command: &str, payload: Value) -> Result<Value> {
     let s = &ctx.services.databases;
     match command {
-        // ------------------------------------------------------------- bases
+        // ------------------------------------------------- bases (contenedores)
+        "bases.list" => ok(s.list_bases().await?),
+        "bases.get" => ok(s.get_base(&arg::<String>(&payload, "id")?).await?),
+        "bases.create" => {
+            let b = s
+                .create_base(arg::<CreateDbBase>(&payload, "data")?, "user")
+                .await?;
+            ctx.data_changed("database");
+            ok(b)
+        }
+        "bases.update" => {
+            let id: String = arg(&payload, "id")?;
+            let b = s
+                .update_base(&id, arg::<UpdateDbBase>(&payload, "data")?, "user")
+                .await?;
+            ctx.data_changed("database");
+            ok(b)
+        }
+        "bases.delete" => {
+            s.delete_base(&arg::<String>(&payload, "id")?, "user")
+                .await?;
+            ctx.data_changed("database");
+            ok(json!({"deleted": true}))
+        }
+
+        // ------------------------------------------------------------ tablas
         "list" => ok(s.list().await?),
         "get" => ok(s.get(&arg::<String>(&payload, "id")?).await?),
         "create" => {
@@ -53,9 +79,7 @@ pub async fn dispatch(ctx: &AppContext, command: &str, payload: Value) -> Result
             ok(d)
         }
         "duplicate" => {
-            let detail = s
-                .duplicate(&arg::<String>(&payload, "id")?, "user")
-                .await?;
+            let detail = s.duplicate(&arg::<String>(&payload, "id")?, "user").await?;
             ctx.data_changed("database");
             ok(detail)
         }
@@ -205,6 +229,52 @@ pub async fn dispatch(ctx: &AppContext, command: &str, payload: Value) -> Result
         "install_template" => {
             let template_id: String = arg(&payload, "template_id")?;
             let detail = s.install_template(&template_id, "user").await?;
+            ctx.data_changed("database");
+            ok(detail)
+        }
+        "bases.export" => {
+            let t = s.export_base(&arg::<String>(&payload, "id")?).await?;
+            let mut v =
+                serde_json::to_value(&t).map_err(|e| NexusError::Internal(e.to_string()))?;
+            if let Value::Object(map) = &mut v {
+                map.insert("format".into(), json!("nexus-base"));
+                map.insert("version".into(), json!(1));
+            }
+            ok(v)
+        }
+        "bases.import" => {
+            let format: String = arg(&payload, "format")?;
+            let name = opt_arg::<String>(&payload, "name")?;
+            let t = match format.as_str() {
+                "json" => nexus_services::database_transfer::parse_json_structure(&arg::<String>(
+                    &payload, "content",
+                )?)?,
+                "sql" => {
+                    nexus_services::database_transfer::structure_from_sql(
+                        &arg::<String>(&payload, "content")?,
+                        name.as_deref().unwrap_or("Base importada"),
+                    )
+                    .await?
+                }
+                "sqlite" => {
+                    use base64::Engine;
+                    let b64: String = arg(&payload, "content_base64")?;
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(b64.as_bytes())
+                        .map_err(|_| NexusError::validation("contenido base64 inválido"))?;
+                    nexus_services::database_transfer::structure_from_sqlite(
+                        &bytes,
+                        name.as_deref().unwrap_or("Base importada"),
+                    )
+                    .await?
+                }
+                other => {
+                    return Err(NexusError::validation(format!(
+                        "formato no soportado: {other} (usa json, sql o sqlite)"
+                    )))
+                }
+            };
+            let detail = s.import_structure(t, name.as_deref(), "user").await?;
             ctx.data_changed("database");
             ok(detail)
         }

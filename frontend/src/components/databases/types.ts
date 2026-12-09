@@ -49,8 +49,29 @@ export interface DbFieldConfig {
   decimals?: number | null;
 }
 
+export interface DbBase {
+  id: Id;
+  name: string;
+  description: string;
+  icon: string;
+  color: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbBaseSummary extends DbBase {
+  table_count: number;
+  record_count: number;
+}
+
+export interface DbBaseDetail extends DbBaseSummary {
+  tables: DatabaseSummary[];
+}
+
+/** Tabla: contiene campos, registros y vistas. Vive dentro de una base. */
 export interface Database {
   id: Id;
+  base_id: Id;
   name: string;
   description: string;
   icon: string;
@@ -189,8 +210,16 @@ export interface DbTemplateField {
   config: DbFieldConfig;
 }
 
-export interface DbTemplate {
-  id: string;
+export interface DbTemplateField {
+  name: string;
+  kind: DbFieldKind;
+  config: DbFieldConfig;
+  /** Clave de la tabla destino cuando el campo es una relación. */
+  relation_to?: string | null;
+}
+
+export interface DbTemplateTable {
+  key: string;
   name: string;
   description: string;
   icon: string;
@@ -198,6 +227,16 @@ export interface DbTemplate {
   fields: DbTemplateField[];
   sample_records: Record<string, unknown>[];
   views: { name: string; kind: DbViewKind; config: DbViewConfig }[];
+}
+
+/** Estructura de una base: plantillas, exportaciones e importaciones. */
+export interface DbTemplate {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  color: string;
+  tables: DbTemplateTable[];
 }
 
 export interface AiFieldProposal {

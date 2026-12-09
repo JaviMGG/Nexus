@@ -327,17 +327,19 @@
 
 /* Cyberpunk — neón magenta/cian */
 [data-palette="cyberpunk"] {
-  --primary: #d6006e; --primary-foreground: #ffffff; --ring: #d6006e;
-  --accent: #fde7f1; --accent-foreground: #a30055;
+  --primary: #c8386a; --primary-foreground: #ffffff; --ring: #c8386a;
+  --accent: #def4fa; --accent-foreground: #0b6784;
 }
 [data-palette="cyberpunk"].dark {
-  --background: #0a0a12; --foreground: #e6e6f2;
-  --card: #10101c; --card-foreground: #e6e6f2; --popover: #151524; --popover-foreground: #e6e6f2;
-  --secondary: #1a1a2e; --secondary-foreground: #c9c9e0; --muted: #141422; --muted-foreground: #7d7da3;
-  --border: #262640; --input: #2e2e4d;
-  --sidebar: #0c0c16; --sidebar-foreground: #9d9dc4; --sidebar-border: #1f1f36; --sidebar-accent: #1a1a30;
-  --primary: #ff2a6d; --primary-foreground: #ffffff; --ring: #ff2a6d;
-  --accent: #12303a; --accent-foreground: #05d9e8;
+  --background: #0a0912; --foreground: #eeeaf3;
+  --card: #11112a; --card-foreground: #eeeaf3; --popover: #171733; --popover-foreground: #eeeaf3;
+  --secondary: #1d2544; --secondary-foreground: #c6d6f0; --muted: #14142b; --muted-foreground: #8a8fb8;
+  --border: #2a2a52; --input: #2f3a66;
+  --sidebar: #07060f; --sidebar-foreground: #9aa0cc; --sidebar-border: #1d1d3c; --sidebar-accent: #171733;
+  --primary: #ee4f80; --primary-foreground: #0a0912; --ring: #ee4f80;
+  --accent: #102a40; --accent-foreground: #48d4f7;
+  --destructive: #f0485b; --destructive-foreground: #0a0912; --warning: #efe34b;
+  --rose: #ee4f80; --mist: #48d4f7; --gold: #efe34b;
 }
 
 [data-palette="odysseus"] {
@@ -432,6 +434,29 @@
   --rose: #FF5680; --mist: #00A2FF; --gold: #FFFC58;
 }
 
+[data-palette="fiera-deidad"] {
+  --background: #f1f6f5; --foreground: #171c2b;
+  --card: #ffffff; --card-foreground: #171c2b; --popover: #ffffff; --popover-foreground: #171c2b;
+  --secondary: #e1ebe9; --secondary-foreground: #2b3a48; --muted: #e1ebe9; --muted-foreground: #566673;
+  --destructive: #b01e12; --destructive-foreground: #ffffff; --success: #3f7a4a; --warning: #86660a;
+  --border: #cbd8d6; --input: #cbd8d6;
+  --sidebar: #e6eeed; --sidebar-foreground: #3f5260; --sidebar-border: #cbd8d6; --sidebar-accent: #d8e4e2;
+  --primary: #14786f; --primary-foreground: #ffffff; --ring: #14786f;
+  --accent: #d9efec; --accent-foreground: #0f5b54;
+  --rose: #c22015; --mist: #266eb5; --gold: #86660a;
+}
+[data-palette="fiera-deidad"].dark {
+  --background: #10141f; --foreground: #e3f2f0;
+  --card: #151a28; --card-foreground: #e3f2f0; --popover: #1c2336; --popover-foreground: #e3f2f0;
+  --secondary: #222a3e; --secondary-foreground: #b4cad3; --muted: #181e2e; --muted-foreground: #8497a6;
+  --destructive: #e5483a; --destructive-foreground: #10141f; --success: #8fbf86; --warning: #d9aa1c;
+  --border: #2a3143; --input: #343d55;
+  --sidebar: #0b0e16; --sidebar-foreground: #8497a6; --sidebar-border: #1c2336; --sidebar-accent: #1c2336;
+  --primary: #3dbfb4; --primary-foreground: #10141f; --ring: #3dbfb4;
+  --accent: #2b2512; --accent-foreground: #d9aa1c;
+  --rose: #f0604f; --mist: #3d90ec; --gold: #d9aa1c;
+}
+
 /* ------------------------------------------------------------------ */
 
 * {
@@ -454,6 +479,17 @@ body {
 
 ::selection {
   background: color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+.schema-view .react-flow__nodesselection-rect {
+  background: transparent;
+  border: none;
+  pointer-events: none;
+}
+
+.schema-view .react-flow__selection {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary) 70%, transparent);
 }
 
 /* El texto de mensajes y contenido es seleccionable incluso en la app

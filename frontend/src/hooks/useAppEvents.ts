@@ -20,6 +20,7 @@ const ENTITY_KEYS: Record<string, string[]> = {
   database: ["databases"],
   mail: ["mail-accounts"],
   meal: ["meals"],
+  vault: ["vault"],
   file: ["files"],
 };
 

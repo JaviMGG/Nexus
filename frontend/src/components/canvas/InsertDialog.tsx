@@ -23,7 +23,7 @@ const TAB_META: Record<TabKey, { label: string; icon: typeof Search; command: st
   task: { label: "Tarea", icon: CheckSquare, command: "tasks.list", type: "task_ref" },
   project: { label: "Proyecto", icon: FolderKanban, command: "projects.list", type: "project_ref" },
   note: { label: "Nota", icon: StickyNote, command: "notes.list", type: "note_ref" },
-  database: { label: "Base de datos", icon: Database, command: "databases.list", type: "database_ref" },
+  database: { label: "Tabla", icon: Database, command: "databases.list", type: "database_ref" },
   recipe: { label: "Receta", icon: UtensilsCrossed, command: "meals.recipes.list", type: "recipe_ref" },
 };
 

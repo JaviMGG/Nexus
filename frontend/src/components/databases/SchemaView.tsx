@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import {
   ReactFlow,
@@ -10,23 +10,36 @@ import {
   Handle,
   Position,
   MarkerType,
+  useNodesState,
+  useReactFlow,
+  ConnectionMode,
+  SelectionMode,
+  type Connection,
   type Node,
   type NodeProps,
   type Edge,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { KeyRound, Link2 } from "lucide-react";
-import { invoke } from "@/lib/api";
+import { Hand, KeyRound, LayoutGrid, Link2, Maximize, MousePointer2, Table2 } from "lucide-react";
+import { invoke, ApiError } from "@/lib/api";
 import type { Id } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { DatabaseDetail, DatabaseSummary, DbField } from "./types";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import type { DatabaseDetail, DatabaseSummary, DbCardinality, DbField } from "./types";
 import { CARDINALITY_LABEL, DbIcon, FIELD_KIND_ICON, FIELD_KIND_LABEL, dbColor } from "./shared";
+import { MetaFormDialog } from "./MetaFormDialog";
+import { toast } from "sonner";
 
 const NODE_W = 260;
 const HEADER_H = 44;
 const ROW_H = 26;
+const COLS = 3;
 
 const CARDINALITY_SHORT: Record<string, { src: string; dst: string }> = {
   one_to_one: { src: "1", dst: "1" },
@@ -34,33 +47,60 @@ const CARDINALITY_SHORT: Record<string, { src: string; dst: string }> = {
   many_to_many: { src: "N", dst: "M" },
 };
 
+type Pos = { x: number; y: number };
+
+const positionsKey = (baseId: Id) => `nexus.databases.schema.${baseId}`;
+
+function loadPositions(baseId: Id): Record<Id, Pos> {
+  try {
+    return JSON.parse(localStorage.getItem(positionsKey(baseId)) ?? "{}") as Record<Id, Pos>;
+  } catch {
+    return {};
+  }
+}
+
 type TableNodeData = {
   db: DatabaseSummary;
   fields: DbField[];
-  isCurrent: boolean;
+  external: boolean;
   onOpen: (id: Id) => void;
 };
 
-function TableNode({ data }: NodeProps<Node<TableNodeData>>) {
-  const { db, fields, isCurrent, onOpen } = data;
+function TableNode({ data, selected }: NodeProps<Node<TableNodeData>>) {
+  const { db, fields, external, onOpen } = data;
   const color = dbColor(db.color);
   return (
     <div
       className={cn(
-        "w-[260px] overflow-hidden rounded-xl border bg-card shadow-sm",
-        isCurrent ? "border-ring ring-2 ring-ring/30" : "border-border",
+        "group/table w-[260px] rounded-xl border bg-card",
+        external ? "border-dashed border-border opacity-80" : "border-border",
+        selected && "outline outline-2 outline-ring outline-offset-2",
       )}
     >
-      <Handle type="target" position={Position.Left} id="table" className="!h-2.5 !w-2.5 !border-2 !border-card !bg-muted-foreground" />
-      <button
-        className={cn("flex w-full items-center gap-2 px-3 py-2.5 text-left cursor-pointer", color.bg)}
-        onClick={() => onOpen(db.id)}
-        title="Abrir esta base de datos"
+      <Handle
+        type="target"
+        position={Position.Left}
+        id="table"
+        className="!h-2.5 !w-2.5 !border-2 !border-card !bg-muted-foreground opacity-0 group-hover/table:opacity-100"
+      />
+      <Handle
+        type="source"
+        position={Position.Right}
+        id="table-source"
+        className="!h-2.5 !w-2.5 !border-2 !border-card !bg-primary opacity-0 group-hover/table:opacity-100"
+      />
+      <div
+        className={cn("flex w-full items-center gap-2 rounded-t-xl px-3 py-2.5", color.bg)}
+        title="Doble clic para abrir la tabla"
       >
         <DbIcon icon={db.icon} className={cn("h-4 w-4 shrink-0", color.text)} />
         <span className="min-w-0 flex-1 truncate text-xs font-semibold">{db.name}</span>
-        <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[9px]">{db.record_count} reg.</Badge>
-      </button>
+        {external ? (
+          <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[9px]">otra base</Badge>
+        ) : (
+          <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[9px]">{db.record_count} reg.</Badge>
+        )}
+      </div>
       <div className="relative">
         <div className="flex items-center gap-2 border-b border-border/60 bg-muted/40 px-3 py-1">
           <KeyRound className="h-3 w-3 shrink-0 text-warning" />
@@ -92,7 +132,7 @@ function TableNode({ data }: NodeProps<Node<TableNodeData>>) {
                   type="source"
                   position={Position.Right}
                   id={f.id}
-                  className="!h-2 !w-2 !border-2 !border-card !bg-primary"
+                  className="!h-2 !w-2 !border-2 !border-card !bg-primary opacity-0 group-hover/table:opacity-100"
                   style={{ top: "50%" }}
                 />
               )}
@@ -115,13 +155,15 @@ interface SchemaGraph {
 }
 
 function buildGraph(
-  currentId: Id,
+  baseId: Id,
   summaries: DatabaseSummary[],
   details: Map<Id, DatabaseDetail>,
+  saved: Record<Id, Pos>,
   onOpen: (id: Id) => void,
 ): SchemaGraph {
-  // Incluye la base actual + todas las conectadas por relaciones (en cualquier dirección).
-  const connected = new Set<Id>([currentId]);
+  // Tablas de la base + las de otras bases alcanzables por relaciones (en cualquier dirección).
+  const members = new Set<Id>(summaries.filter((s) => s.base_id === baseId).map((s) => s.id));
+  const connected = new Set<Id>(members);
   let changed = true;
   while (changed) {
     changed = false;
@@ -142,41 +184,81 @@ function buildGraph(
   }
 
   const included = summaries.filter((s) => connected.has(s.id));
-  // Layout por columnas: la base actual a la izquierda; el resto en columnas de 3.
-  const ordered = [
-    ...included.filter((s) => s.id === currentId),
-    ...included.filter((s) => s.id !== currentId),
-  ];
-  const positions = new Map<Id, { x: number; y: number }>();
+  const ordered = [...included.filter((s) => members.has(s.id)), ...included.filter((s) => !members.has(s.id))];
+
+  // Distribución automática en columnas de COLS tablas; las posiciones guardadas la sustituyen.
   const COL_W = NODE_W + 140;
   const ROW_GAP = 40;
+  const auto = new Map<Id, Pos>();
   let col = 0;
   let y = 0;
-  let colMaxH = 0;
   ordered.forEach((s, i) => {
     const detail = details.get(s.id);
     const h = HEADER_H + ROW_H * ((detail?.fields.length ?? 0) + 1) + 8;
-    if (i > 0 && i % 3 === 0) {
+    if (i > 0 && i % COLS === 0) {
       col += 1;
       y = 0;
     }
-    positions.set(s.id, { x: col * COL_W, y });
+    auto.set(s.id, { x: col * COL_W, y });
     y += h + ROW_GAP;
-    colMaxH = Math.max(colMaxH, y);
   });
-  void colMaxH;
+
+  // Las tablas sin posición guardada se colocan junto a la tabla con la que se relacionan:
+  // a la izquierda si apuntan a ella (origen → destino), a la derecha si ella apunta a ellas.
+  const heightOf = (id: Id) => HEADER_H + ROW_H * ((details.get(id)?.fields.length ?? 0) + 1) + 8;
+  const placed = new Map<Id, Pos>();
+  for (const s of ordered) if (saved[s.id]) placed.set(s.id, saved[s.id]);
+  const pointsTo = new Map<Id, Set<Id>>();
+  const neighbors = new Map<Id, Id[]>();
+  for (const d of details.values()) {
+    if (!connected.has(d.id)) continue;
+    for (const f of d.fields) {
+      const target = f.config.target_database_id;
+      if (f.kind !== "relation" || !target || !connected.has(target)) continue;
+      pointsTo.set(d.id, (pointsTo.get(d.id) ?? new Set<Id>()).add(target));
+      neighbors.set(d.id, [...(neighbors.get(d.id) ?? []), target]);
+      neighbors.set(target, [...(neighbors.get(target) ?? []), d.id]);
+    }
+  }
+  const settle = (id: Id, pos: Pos): Pos => {
+    let { x, y } = pos;
+    for (let guard = 0; guard < 500; guard++) {
+      const hit = [...placed].find(
+        ([o, q]) => o !== id && x < q.x + NODE_W && q.x < x + NODE_W && y < q.y + heightOf(o) && q.y < y + heightOf(id),
+      );
+      if (!hit) break;
+      y = hit[1].y + heightOf(hit[0]) + ROW_GAP;
+    }
+    return { x, y };
+  };
+  let pending = ordered.filter((s) => !placed.has(s.id));
+  let progress = true;
+  while (progress && pending.length > 0) {
+    progress = false;
+    pending = pending.filter((s) => {
+      const anchorId = (neighbors.get(s.id) ?? []).find((n) => placed.has(n));
+      if (!anchorId) return true;
+      const a = placed.get(anchorId)!;
+      const left = pointsTo.get(s.id)?.has(anchorId) ?? false;
+      placed.set(s.id, settle(s.id, { x: a.x + (left ? -COL_W : COL_W), y: a.y }));
+      progress = true;
+      return false;
+    });
+  }
+  for (const s of pending) placed.set(s.id, settle(s.id, auto.get(s.id) ?? { x: 0, y: 0 }));
 
   const nodes: Node[] = ordered.map((s) => ({
     id: s.id,
     type: "table",
-    position: positions.get(s.id) ?? { x: 0, y: 0 },
+    position: placed.get(s.id) ?? { x: 0, y: 0 },
     data: {
       db: s,
       fields: details.get(s.id)?.fields ?? [],
-      isCurrent: s.id === currentId,
+      external: !members.has(s.id),
       onOpen,
     },
     draggable: true,
+    selectable: members.has(s.id),
   }));
 
   const edges: Edge[] = [];
@@ -207,13 +289,196 @@ function buildGraph(
   return { nodes, edges };
 }
 
-function SchemaInner({ databaseId }: { databaseId: Id }) {
+function ToolSeparator() {
+  return <div className="mx-0.5 h-5 w-px bg-border" />;
+}
+
+function SchemaToolbar({
+  mode,
+  onMode,
+  onInsertTable,
+  onNewRelation,
+  onFit,
+  onRelayout,
+  tableCount,
+  relationCount,
+  selectedCount,
+}: {
+  mode: "select" | "hand";
+  onMode: (m: "select" | "hand") => void;
+  onInsertTable: () => void;
+  onNewRelation: () => void;
+  onFit: () => void;
+  onRelayout: () => void;
+  tableCount: number;
+  relationCount: number;
+  selectedCount: number;
+}) {
+  return (
+    <div className="pointer-events-auto flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-0.5 rounded-xl border border-border bg-card px-2 py-1.5 shadow-lg">
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        title="Seleccionar y mover tablas"
+        className={cn(mode === "select" && "bg-primary/15 text-primary")}
+        onClick={() => onMode("select")}
+      >
+        <MousePointer2 />
+      </Button>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        title="Mover la vista (arrastrar en cualquier punto)"
+        className={cn(mode === "hand" && "bg-primary/15 text-primary")}
+        onClick={() => onMode("hand")}
+      >
+        <Hand />
+      </Button>
+      <ToolSeparator />
+      <Button size="icon-sm" variant="ghost" title="Insertar una tabla nueva en esta base" onClick={onInsertTable}>
+        <Table2 />
+      </Button>
+      <Button size="icon-sm" variant="ghost" title="Crear una relación entre dos tablas" onClick={onNewRelation}>
+        <Link2 />
+      </Button>
+      <ToolSeparator />
+      <Button size="icon-sm" variant="ghost" title="Ajustar a la pantalla" onClick={onFit}>
+        <Maximize />
+      </Button>
+      <Button size="icon-sm" variant="ghost" title="Reorganizar las tablas automáticamente" onClick={onRelayout}>
+        <LayoutGrid />
+      </Button>
+      <ToolSeparator />
+      <span className="flex items-center gap-1.5 whitespace-nowrap px-1.5 text-[10px] text-muted-foreground">
+        {tableCount} tabla(s) · {relationCount} relación(es)
+        {selectedCount > 0 && <span className="font-medium text-primary">· {selectedCount} seleccionada(s)</span>}
+      </span>
+    </div>
+  );
+}
+
+function RelationDialog({
+  tables,
+  defaultOrigin,
+  defaultTarget,
+  onClose,
+  onCreated,
+}: {
+  tables: DatabaseSummary[];
+  defaultOrigin: Id | null;
+  defaultTarget?: Id | null;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const [origin, setOrigin] = useState<Id | null>(defaultOrigin ?? tables[0]?.id ?? null);
+  const [target, setTarget] = useState<Id | null>(defaultTarget ?? null);
+  const [name, setName] = useState("");
+  const [cardinality, setCardinality] = useState<DbCardinality>("one_to_many");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const targetName = tables.find((t) => t.id === target)?.name ?? "";
+
+  const save = async () => {
+    if (!origin || !target) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await invoke("databases.fields.create", {
+        database_id: origin,
+        data: {
+          name: name.trim() || targetName,
+          kind: "relation",
+          config: { target_database_id: target, cardinality },
+        },
+      });
+      toast.success("Relación creada");
+      onCreated();
+      onClose();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "No se pudo crear la relación");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Nueva relación</DialogTitle>
+        </DialogHeader>
+        <p className="text-xs text-muted-foreground">
+          Crea un campo de relación en la tabla de origen que apunta a la tabla de destino.
+        </p>
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label>Tabla de origen</Label>
+              <Select value={origin ?? undefined} onValueChange={setOrigin}>
+                <SelectTrigger><SelectValue placeholder="Elegir tabla…" /></SelectTrigger>
+                <SelectContent>
+                  {tables.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Tabla de destino</Label>
+              <Select value={target ?? undefined} onValueChange={setTarget}>
+                <SelectTrigger><SelectValue placeholder="Elegir tabla…" /></SelectTrigger>
+                <SelectContent>
+                  {tables.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label>Nombre del campo</Label>
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={targetName || "p. ej. Película"} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Cardinalidad</Label>
+              <Select value={cardinality} onValueChange={(v) => setCardinality(v as DbCardinality)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {Object.entries(CARDINALITY_LABEL).map(([k, l]) => (
+                    <SelectItem key={k} value={k}>{l}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <Button onClick={() => void save()} disabled={busy || !origin || !target || origin === target}>
+            {busy ? "Creando…" : "Crear relación"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SchemaInner({ baseId }: { baseId: Id }) {
   const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { fitView } = useReactFlow();
+  const [mode, setMode] = useState<"select" | "hand">("select");
+  const [saved, setSaved] = useState<Record<Id, Pos>>(() => loadPositions(baseId));
+  const [dialog, setDialog] = useState<"table" | "relation" | null>(null);
+  const [relationDraft, setRelationDraft] = useState<{ origin: Id; target: Id } | null>(null);
+
   const list = useQuery({
-    queryKey: ["databases"],
+    queryKey: ["databases", "list"],
     queryFn: () => invoke<DatabaseSummary[]>("databases.list"),
   });
-  const summaries = list.data ?? [];
+  const summaries = useMemo(() => list.data ?? [], [list.data]);
   const details = useQueries({
     queries: summaries.map((s) => ({
       queryKey: ["databases", "detail", s.id],
@@ -223,69 +488,179 @@ function SchemaInner({ databaseId }: { databaseId: Id }) {
   });
 
   const loading = list.isLoading || details.some((d) => d.isLoading);
-  const graph = useMemo(() => {
-    if (loading) return { nodes: [], edges: [] };
+  // useQueries devuelve un array nuevo en cada render: se memoiza por la marca de actualización de cada detalle.
+  const detailsKey = details.map((d) => d.dataUpdatedAt).join(",");
+  const detailMap = useMemo(() => {
     const map = new Map<Id, DatabaseDetail>();
     details.forEach((d) => {
       if (d.data) map.set(d.data.id, d.data);
     });
-    return buildGraph(databaseId, summaries, map, (id) => navigate(`/databases/${id}`));
-  }, [loading, details, summaries, databaseId, navigate]);
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailsKey]);
+  const graph = useMemo<SchemaGraph>(() => {
+    if (loading) return { nodes: [], edges: [] };
+    return buildGraph(baseId, summaries, detailMap, saved, (id) => navigate(`/databases/${id}`));
+  }, [loading, detailMap, summaries, baseId, saved, navigate]);
+
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+  useEffect(() => {
+    setNodes((prev) => {
+      const prevById = new Map(prev.map((n) => [n.id, n]));
+      return graph.nodes.map((n) => {
+        const old = prevById.get(n.id);
+        return old ? { ...n, selected: old.selected } : n;
+      });
+    });
+  }, [graph.nodes, setNodes]);
+
+  // Encuadra el diagrama cuando cambia el conjunto de tablas (carga inicial, alta o borrado).
+  const tableIds = graph.nodes.map((n) => n.id).join(",");
+  useEffect(() => {
+    if (!tableIds) return;
+    const t = setTimeout(() => void fitView({ padding: 0.15 }), 50);
+    return () => clearTimeout(t);
+  }, [tableIds, fitView]);
+
+  const onDragStop = useCallback(
+    (_: unknown, node: Node) => {
+      setSaved((prev) => {
+        const next = { ...prev, [node.id]: node.position };
+        localStorage.setItem(positionsKey(baseId), JSON.stringify(next));
+        return next;
+      });
+    },
+    [baseId],
+  );
+
+  const relayout = () => {
+    localStorage.removeItem(positionsKey(baseId));
+    setSaved({});
+    setTimeout(() => void fitView({ padding: 0.15, duration: 300 }), 50);
+  };
+
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["databases"] });
+  };
+
+  const onConnect = useCallback(
+    (conn: Connection) => {
+      if (!conn.source || !conn.target || conn.source === conn.target) return;
+      setRelationDraft({ origin: conn.source, target: conn.target });
+    },
+    [],
+  );
 
   if (loading) {
-    return (
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Skeleton className="h-56 rounded-xl" />
-        <Skeleton className="h-40 rounded-xl" />
-        <Skeleton className="h-48 rounded-xl" />
-      </div>
-    );
+    return <Skeleton className="h-full w-full rounded-none" />;
   }
 
+  const memberCount = graph.nodes.filter((n) => !(n.data as TableNodeData).external).length;
   const relationCount = graph.edges.length;
+  const selectedCount = nodes.filter((n) => n.selected).length;
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <Badge variant="secondary">{graph.nodes.length} tablas</Badge>
-        <Badge variant={relationCount > 0 ? "default" : "outline"}>{relationCount} relaciones</Badge>
-        <span>
-          Cada tabla muestra sus campos; <KeyRound className="inline h-3 w-3 text-warning" /> id es la clave primaria (PK)
-          y los campos de relación son claves ajenas (<Link2 className="inline h-3 w-3 text-primary" /> FK) que apuntan a otra tabla.
-          Las flechas indican la cardinalidad (1:1, 1:N, N:M). Clic en la cabecera de una tabla para abrirla.
-        </span>
+    <div className="schema-view relative h-full w-full overflow-hidden bg-background">
+      <ReactFlow
+        nodes={nodes}
+        onNodesChange={onNodesChange}
+        edges={graph.edges}
+        nodeTypes={nodeTypes}
+        fitView
+        fitViewOptions={{ padding: 0.15 }}
+        minZoom={0.1}
+        maxZoom={2.5}
+        nodesDraggable={mode === "select"}
+        panOnDrag={mode === "hand" ? true : [1, 2]}
+        nodesConnectable={mode === "select"}
+        edgesFocusable={false}
+        onNodeDragStop={onDragStop}
+        onNodeDoubleClick={(_, n) => navigate(`/databases/${n.id}`)}
+        onConnect={onConnect}
+        connectionMode={ConnectionMode.Loose}
+        selectionOnDrag={mode === "select"}
+        selectionMode={SelectionMode.Partial}
+        selectionKeyCode="Shift"
+        multiSelectionKeyCode={["Shift", "Control", "Meta"]}
+        deleteKeyCode={null}
+        zIndexMode="manual"
+        elevateNodesOnSelect={false}
+        elevateEdgesOnSelect={false}
+        zoomOnDoubleClick={false}
+        proOptions={{ hideAttribution: true }}
+        className={cn(mode === "hand" && "cursor-grab active:cursor-grabbing")}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--border)" />
+        <Controls position="bottom-left" showInteractive={false} className="!shadow-lg" />
+      </ReactFlow>
+
+      <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2">
+        <SchemaToolbar
+          mode={mode}
+          onMode={setMode}
+          onInsertTable={() => setDialog("table")}
+          onNewRelation={() => setDialog("relation")}
+          onFit={() => void fitView({ padding: 0.15, duration: 300 })}
+          onRelayout={relayout}
+          tableCount={memberCount}
+          relationCount={relationCount}
+          selectedCount={selectedCount}
+        />
       </div>
-      <div className="h-[560px] overflow-hidden rounded-xl border border-border bg-background">
-        <ReactFlow
-          nodes={graph.nodes}
-          edges={graph.edges}
-          nodeTypes={nodeTypes}
-          fitView
-          fitViewOptions={{ padding: 0.15 }}
-          minZoom={0.2}
-          maxZoom={1.5}
-          nodesConnectable={false}
-          edgesFocusable={false}
-          proOptions={{ hideAttribution: true }}
-        >
-          <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="var(--border)" />
-          <Controls showInteractive={false} />
-        </ReactFlow>
-      </div>
-      {relationCount === 0 && (
-        <p className="rounded-lg border border-dashed border-border px-4 py-3 text-xs text-muted-foreground">
-          Aún no hay relaciones entre tus bases. Crea un campo de tipo <b>Relación</b> en cualquier base
-          (Campos → nuevo campo → Relación) apuntando a otra, y aquí aparecerá la flecha con su cardinalidad.
+
+      <p className="pointer-events-none absolute bottom-3 right-3 z-10 flex items-center gap-1.5 rounded-md bg-card px-2 py-1 text-[10px] text-muted-foreground shadow-sm">
+        <KeyRound className="h-3 w-3 text-warning" /> id = clave primaria (PK) · <Link2 className="h-3 w-3 text-primary" /> campo de relación = clave ajena (FK) · doble clic abre la tabla · arrastra de un punto a otro para relacionar
+      </p>
+
+      {graph.nodes.length === 0 && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
+          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Table2 className="h-4 w-4" /> Esta base todavía no tiene tablas. Usa el botón de tabla de la barra para insertar la primera.
+          </p>
+        </div>
+      )}
+      {relationCount === 0 && graph.nodes.length > 0 && (
+        <p className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-md bg-card px-3 py-1.5 text-xs text-muted-foreground shadow-sm">
+          Aún no hay relaciones. Usa el botón de relación de la barra para unir dos tablas.
         </p>
+      )}
+
+      {dialog === "table" && (
+        <MetaFormDialog
+          target="table"
+          baseId={baseId}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            refresh();
+            toast.success("Tabla creada");
+          }}
+        />
+      )}
+      {dialog === "relation" && (
+        <RelationDialog
+          tables={summaries}
+          defaultOrigin={summaries.find((s) => s.base_id === baseId)?.id ?? null}
+          onClose={() => setDialog(null)}
+          onCreated={refresh}
+        />
+      )}
+      {relationDraft && (
+        <RelationDialog
+          tables={summaries}
+          defaultOrigin={relationDraft.origin}
+          defaultTarget={relationDraft.target}
+          onClose={() => setRelationDraft(null)}
+          onCreated={refresh}
+        />
       )}
     </div>
   );
 }
 
-export function SchemaView({ databaseId }: { databaseId: Id }) {
+export function SchemaView({ baseId }: { baseId: Id }) {
   return (
     <ReactFlowProvider>
-      <SchemaInner databaseId={databaseId} />
+      <SchemaInner baseId={baseId} />
     </ReactFlowProvider>
   );
 }

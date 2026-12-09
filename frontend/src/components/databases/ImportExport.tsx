@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Download, FileUp, Sparkles, Upload } from "lucide-react";
+import { Download, FileDown, Sparkles, Upload } from "lucide-react";
 import { invoke } from "@/lib/api";
 import type { Id } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -164,7 +164,7 @@ export function ImportDialog({
               onClick={() => inputRef.current?.click()}
               className="flex w-full flex-col items-center gap-2 rounded-xl border border-dashed border-border px-6 py-10 text-center transition-colors hover:bg-muted/50 cursor-pointer"
             >
-              <FileUp className="h-8 w-8 text-muted-foreground" />
+              <Download className="h-8 w-8 text-muted-foreground" />
               <span className="text-sm font-medium">Elegir archivo</span>
               <span className="text-xs text-muted-foreground">CSV con cabeceras o JSON (array de objetos) · máx. 5 MB / 10 000 filas</span>
             </button>

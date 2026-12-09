@@ -14,6 +14,7 @@ async fn make_db(s: &Services, name: &str) -> Database {
     s.databases
         .create(
             CreateDatabase {
+                base_id: None,
                 name: name.into(),
                 description: "base de prueba".into(),
                 icon: "database".into(),
@@ -178,6 +179,7 @@ async fn database_name_validation() {
         .databases
         .create(
             CreateDatabase {
+                base_id: None,
                 name: "   ".into(),
                 ..Default::default()
             },
@@ -190,6 +192,7 @@ async fn database_name_validation() {
         .databases
         .create(
             CreateDatabase {
+                base_id: None,
                 name: "X".into(),
                 color: "no-color".into(),
                 ..Default::default()
@@ -1621,29 +1624,39 @@ async fn templates_all_installable() {
     assert_eq!(templates.len(), 8);
     for t in &templates {
         let detail = s.databases.install_template(&t.id, "user").await.unwrap();
-        assert_eq!(detail.summary.database.name, t.name);
-        assert!(!detail.fields.is_empty(), "plantilla {} sin campos", t.id);
-        assert!(!detail.views.is_empty(), "plantilla {} sin vistas", t.id);
-        assert!(t.sample_records.len() >= 2);
-        let page = s
-            .databases
-            .query_records(&detail.summary.database.id, RecordQuery::default())
-            .await
-            .unwrap();
-        assert_eq!(
-            page.total,
-            t.sample_records.len() as i64,
-            "plantilla {}",
-            t.id
-        );
-        // Las fórmulas de las plantillas evalúan sin error en los ejemplos.
-        for r in &page.records {
+        assert_eq!(detail.summary.base.name, t.name);
+        assert_eq!(detail.tables.len(), t.tables.len(), "plantilla {}", t.id);
+        for tt in &t.tables {
+            let summary = detail
+                .tables
+                .iter()
+                .find(|x| x.database.name == tt.name)
+                .unwrap_or_else(|| panic!("plantilla {}: falta la tabla {}", t.id, tt.name));
             assert!(
-                r.formula_errors.is_empty(),
-                "plantilla {} con error de fórmula: {:?}",
+                !tt.sample_records.is_empty(),
+                "plantilla {} sin ejemplos en {}",
                 t.id,
-                r.formula_errors
+                tt.name
             );
+            let page = s
+                .databases
+                .query_records(&summary.database.id, RecordQuery::default())
+                .await
+                .unwrap();
+            assert_eq!(
+                page.total,
+                tt.sample_records.len() as i64,
+                "plantilla {}/{}",
+                t.id,
+                tt.name
+            );
+            for r in &page.records {
+                assert!(
+                    r.formula_errors.is_empty(),
+                    "plantilla {} con error de fórmula",
+                    t.id
+                );
+            }
         }
     }
     let err = s
@@ -1652,6 +1665,189 @@ async fn templates_all_installable() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), "not_found");
+}
+
+#[tokio::test]
+async fn template_relations_point_to_records_of_the_same_base() {
+    let s = setup().await;
+    let detail = s
+        .databases
+        .install_template("peliculas_series", "user")
+        .await
+        .unwrap();
+    let peliculas = detail
+        .tables
+        .iter()
+        .find(|t| t.database.name == "Películas")
+        .unwrap();
+    let actores = detail
+        .tables
+        .iter()
+        .find(|t| t.database.name == "Actores")
+        .unwrap();
+    assert_eq!(peliculas.database.base_id, actores.database.base_id);
+    let fields = s
+        .databases
+        .get(&peliculas.database.id)
+        .await
+        .unwrap()
+        .fields;
+    let rel = fields
+        .iter()
+        .find(|f| f.kind == DbFieldKind::Relation)
+        .unwrap();
+    assert_eq!(
+        rel.config.target_database_id.as_deref(),
+        Some(actores.database.id.as_str())
+    );
+    let page = s
+        .databases
+        .query_records(&peliculas.database.id, RecordQuery::default())
+        .await
+        .unwrap();
+    let linked = page
+        .records
+        .iter()
+        .filter(|r| {
+            r.values
+                .get(&rel.id)
+                .is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty()))
+        })
+        .count();
+    assert!(linked >= 2);
+}
+
+#[tokio::test]
+async fn export_then_import_json_keeps_structure_and_relations() {
+    let s = setup().await;
+    let original = s
+        .databases
+        .install_template("libros", "user")
+        .await
+        .unwrap();
+    let exported = s
+        .databases
+        .export_base(&original.summary.base.id)
+        .await
+        .unwrap();
+    let json = serde_json::to_string(&exported).unwrap();
+    let parsed = nexus_services::database_transfer::parse_json_structure(&json).unwrap();
+    let copy = s
+        .databases
+        .import_structure(parsed, Some("Copia de libros"), "user")
+        .await
+        .unwrap();
+    assert_eq!(copy.summary.base.name, "Copia de libros");
+    assert_eq!(copy.tables.len(), original.tables.len());
+    assert_eq!(copy.summary.record_count, original.summary.record_count);
+    let libros = copy
+        .tables
+        .iter()
+        .find(|t| t.database.name == "Libros")
+        .unwrap();
+    let fields = s.databases.get(&libros.database.id).await.unwrap().fields;
+    let rel = fields
+        .iter()
+        .find(|f| f.kind == DbFieldKind::Relation)
+        .unwrap();
+    let page = s
+        .databases
+        .query_records(&libros.database.id, RecordQuery::default())
+        .await
+        .unwrap();
+    assert!(page.records.iter().any(|r| r
+        .values
+        .get(&rel.id)
+        .is_some_and(|v| v.as_array().is_some_and(|a| !a.is_empty()))));
+}
+
+#[tokio::test]
+async fn import_sql_dump_creates_base_with_relations() {
+    let s = setup().await;
+    let sql = "CREATE TABLE autores (id INTEGER PRIMARY KEY, nombre TEXT);\n\
+               CREATE TABLE libros (id INTEGER PRIMARY KEY, titulo TEXT, autor_id INTEGER REFERENCES autores(id));\n\
+               INSERT INTO autores VALUES (1, 'Ursula K. Le Guin');\n\
+               INSERT INTO libros VALUES (1, 'La mano izquierda de la oscuridad', 1);";
+    let t = nexus_services::database_transfer::structure_from_sql(sql, "Biblioteca SQL")
+        .await
+        .unwrap();
+    let detail = s.databases.import_structure(t, None, "user").await.unwrap();
+    assert_eq!(detail.summary.base.name, "Biblioteca SQL");
+    assert_eq!(detail.tables.len(), 2);
+    assert_eq!(detail.summary.record_count, 2);
+    let libros = detail
+        .tables
+        .iter()
+        .find(|t| t.database.name == "libros")
+        .unwrap();
+    let page = s
+        .databases
+        .query_records(&libros.database.id, RecordQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(page.total, 1);
+}
+
+#[tokio::test]
+async fn import_sqlite_file_is_read_only_and_creates_base() {
+    let s = setup().await;
+    let dir = std::env::temp_dir().join(format!("nexus-test-{}", nexus_core::new_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("externa.sqlite");
+    {
+        use sqlx::{Connection, Executor};
+        let opts = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true);
+        let mut conn = sqlx::SqliteConnection::connect_with(&opts).await.unwrap();
+        conn.execute("CREATE TABLE gastos (id INTEGER PRIMARY KEY, concepto TEXT, importe REAL, pagado INTEGER)").await.unwrap();
+        conn.execute("INSERT INTO gastos (concepto, importe, pagado) VALUES ('Luz', 54.3, 1), ('Agua', 20.0, 0)").await.unwrap();
+        conn.close().await.unwrap();
+    }
+    let bytes = std::fs::read(&path).unwrap();
+    let t = nexus_services::database_transfer::structure_from_sqlite(&bytes, "Gastos")
+        .await
+        .unwrap();
+    let detail = s.databases.import_structure(t, None, "user").await.unwrap();
+    assert_eq!(detail.summary.record_count, 2);
+    std::fs::remove_dir_all(&dir).ok();
+
+    let err = nexus_services::database_transfer::structure_from_sqlite(b"no es sqlite", "x")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, NexusError::Validation(_)));
+}
+
+#[tokio::test]
+async fn blueprint_rejects_relation_to_unknown_table_or_title() {
+    let s = setup().await;
+    let mut t = DatabaseService::templates()
+        .into_iter()
+        .find(|t| t.id == "libros")
+        .unwrap();
+    t.tables[0].fields[5].relation_to = Some("no-existe".into());
+    assert!(s
+        .databases
+        .import_structure(t.clone(), None, "user")
+        .await
+        .is_err());
+
+    let mut t2 = DatabaseService::templates()
+        .into_iter()
+        .find(|t| t.id == "libros")
+        .unwrap();
+    t2.tables[0].sample_records[0].insert("Autor".into(), serde_json::json!(["Autor inventado"]));
+    let err = s
+        .databases
+        .import_structure(t2, None, "user")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, NexusError::Validation(_)));
+    assert_eq!(
+        s.databases.list_bases().await.unwrap().len(),
+        0,
+        "no debe crear nada si la estructura es inválida"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1821,4 +2017,176 @@ async fn multiselect_validation_and_filter() {
         .await
         .unwrap();
     assert_eq!(page.total, 2);
+}
+
+#[tokio::test]
+async fn bases_group_tables_and_count_them() {
+    let s = setup().await;
+    let cine = s
+        .databases
+        .create_base(
+            CreateDbBase {
+                name: "Cine".into(),
+                description: "películas y actores".into(),
+                icon: "database".into(),
+                color: "blue".into(),
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    let actores = s
+        .databases
+        .create(
+            CreateDatabase {
+                base_id: Some(cine.id.clone()),
+                name: "Actor".into(),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    let peliculas = s
+        .databases
+        .create(
+            CreateDatabase {
+                base_id: Some(cine.id.clone()),
+                name: "Película".into(),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    assert_eq!(actores.base_id, cine.id);
+    let nombre = field(
+        &s,
+        &actores.id,
+        "Nombre",
+        DbFieldKind::Text,
+        DbFieldConfig::default(),
+    )
+    .await;
+    record(
+        &s,
+        &actores.id,
+        Map::from_iter([(nombre.id.clone(), json!("Ana"))]),
+    )
+    .await;
+
+    let detail = s.databases.get_base(&cine.id).await.unwrap();
+    assert_eq!(detail.summary.table_count, 2);
+    assert_eq!(detail.summary.record_count, 1);
+    let names: Vec<&str> = detail
+        .tables
+        .iter()
+        .map(|t| t.database.name.as_str())
+        .collect();
+    assert_eq!(names, ["Actor", "Película"]);
+
+    let sin_base = s
+        .databases
+        .create(
+            CreateDatabase {
+                name: "Suelta".into(),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    assert_ne!(sin_base.base_id, cine.id);
+    assert_eq!(s.databases.list_bases().await.unwrap().len(), 2);
+
+    let bad = s
+        .databases
+        .create(
+            CreateDatabase {
+                base_id: Some("no-existe".into()),
+                name: "Huérfana".into(),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await;
+    assert!(bad.is_err());
+    assert!(peliculas.base_id == cine.id);
+}
+
+#[tokio::test]
+async fn deleting_base_deletes_its_tables_only() {
+    let s = setup().await;
+    let cine = s
+        .databases
+        .create_base(
+            CreateDbBase {
+                name: "Cine".into(),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    let tabla = s
+        .databases
+        .create(
+            CreateDatabase {
+                base_id: Some(cine.id.clone()),
+                name: "Actor".into(),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    let otra = make_db(&s, "Libros").await;
+
+    s.databases.delete_base(&cine.id, "user").await.unwrap();
+
+    assert!(s.databases.get_base(&cine.id).await.is_err());
+    assert!(s.databases.get(&tabla.id).await.is_err());
+    assert!(s.databases.get(&otra.id).await.is_ok());
+    assert_eq!(s.databases.list_bases().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn base_update_validates_and_renames() {
+    let s = setup().await;
+    let base = s
+        .databases
+        .create_base(
+            CreateDbBase {
+                name: "Cine".into(),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    let updated = s
+        .databases
+        .update_base(
+            &base.id,
+            UpdateDbBase {
+                name: Some("Cine clásico".into()),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.name, "Cine clásico");
+    let invalid = s
+        .databases
+        .update_base(
+            &base.id,
+            UpdateDbBase {
+                color: Some("fucsia".into()),
+                ..Default::default()
+            },
+            "user",
+        )
+        .await;
+    assert!(invalid.is_err());
 }

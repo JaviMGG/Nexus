@@ -9,6 +9,7 @@ import {
   FolderKanban,
   Inbox,
   Info,
+  KeyRound,
   LayoutDashboard,
   MessagesSquare,
   Moon,
@@ -54,6 +55,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { to: "/canvas", label: "Canvas", icon: PenTool },
       { to: "/databases", label: "Bases de datos", icon: Table2 },
+      { to: "/vault", label: "Contraseñas", icon: KeyRound },
       { to: "/meals", label: "Comidas", icon: CookingPot },
     ],
   },

@@ -21,6 +21,7 @@ import { AboutPage } from "@/pages/About";
 import { CanvasPage } from "@/pages/Canvas";
 import { DatabasesPage } from "@/pages/Databases";
 import { MealsPage } from "@/pages/Meals";
+import { VaultPage } from "@/pages/Vault";
 import { SettingsPage } from "@/pages/Settings";
 
 export default function App() {
@@ -55,8 +56,10 @@ export default function App() {
             <Route path="/canvas" element={<CanvasPage />} />
             <Route path="/canvas/:id" element={<CanvasPage />} />
             <Route path="/databases" element={<DatabasesPage />} />
+            <Route path="/databases/base/:baseId" element={<DatabasesPage />} />
             <Route path="/databases/:id" element={<DatabasesPage />} />
             <Route path="/meals" element={<MealsPage />} />
+            <Route path="/vault" element={<VaultPage />} />
           </Route>
         </Routes>
       </HashRouter>

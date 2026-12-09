@@ -22,7 +22,7 @@ extraerse a un servicio independiente sin reescribir el dominio.
 │   delegación · límites       │  streaming SSE · health · errores       │
 │   cancelación · aprobaciones ├─────────────────────────────────────────┤
 ├──────────────────────────────┤  nexus-tools                            │
-│  nexus-automation            │  Tool trait + ToolRegistry (19 tools)   │
+│  nexus-automation            │  Tool trait + ToolRegistry (50 tools)   │
 │  AutomationManager:          │  riesgos Read/Write/Destructive         │
 │   TriggerRegistry · scheduler│  validación JSON Schema                 │
 │   ConditionEngine · acciones │                                         │
@@ -33,7 +33,8 @@ extraerse a un servicio independiente sin reescribir el dominio.
 │  nexus-services — servicios de aplicación                              │
 │  tasks · projects · notes · inbox · chat · activity(undo) · settings   │
 │  dashboard · backup · capture heurística · validación                  │
-│  canvas · databases (campos/vistas/fórmulas) · meals · files           │
+│  canvas · databases (campos/vistas/fórmulas/transfer) · meals · files  │
+│  vault (cifrado, sesión con bloqueo; sin acceso desde agentes)         │
 ├────────────────────────────────────────────────────────────────────────┤
 │  nexus-db — SQLite (WAL) + SQLx · migraciones versionadas · FTS5       │
 ├────────────────────────────────────────────────────────────────────────┤
@@ -123,9 +124,9 @@ Controles implementados:
 `agents.start` devuelve error claro sin crear runs; la captura rápida cae a la heurística local.
 El estado (`connected/disconnected/error`) se emite por SSE y se muestra en el sidebar.
 
-## Herramientas: Canvas, Database y Meal Planner
+## Herramientas: Canvas, Database, Meal Planner y Vault
 
-Tres módulos internos del monolito (migraciones 0004–0007), cada uno con su capa completa:
+Cuatro módulos internos del monolito (migraciones 0004–0007 y 0012), cada uno con su capa completa:
 modelos en `nexus-core` (`canvas.rs`, `databases.rs`, `meals.rs`), repos en `nexus-db`,
 servicios en `nexus-services` y comandos enrutados por prefijo desde `dispatch.rs` hacia
 `dispatch_canvas.rs` / `dispatch_databases.rs` / `dispatch_meals.rs` en `nexus-app`.
@@ -137,11 +138,19 @@ servicios en `nexus-services` y comandos enrutados por prefijo desde `dispatch.r
   `recipe_ref`) sin duplicar datos. Incluye figuras de `actor` (casos de uso) y plantillas
   generadas en backend (`template_document`), entre ellas `use_cases`. Export PNG/SVG en
   frontend (html-to-image), JSON en backend.
-- **Database**: esquemas dinámicos (`db_fields.kind` + `config_json`), valores por registro en
+- **Database**: jerarquía **base → tablas → campos → registros**. `db_bases` agrupa tablas
+  (`databases.base_id`, migración 0011, que convierte cada tabla preexistente en la única tabla
+  de una base con el mismo id). Esquemas dinámicos (`db_fields.kind` + `config_json`), valores por registro en
   `values_json` validados por tipo; borrado de campos y registros con soft-delete (los datos
   no se pierden). Fórmulas con parser Pratt propio (sin eval, límites de profundidad);
   filtros/orden con QueryBuilder + `json_extract` (jamás SQL de usuario/IA). Relaciones como
   arrays de ids con limpieza transaccional al borrar. Import CSV/JSON con preview y mapeo.
+  Las bases se transfieren como blueprint (`DbTemplate`): `database_transfer.rs` valida la
+  estructura, instala en dos pasadas (tablas y luego relaciones por clave) y exporta con
+  `format: "nexus-base"`. Importación desde JSON, SQL (dump) y SQLite: el SQL lo interpreta un parser
+  propio (`CREATE TABLE`/`INSERT INTO`, `REFERENCES` → relación; nunca se ejecuta), y el SQLite se
+  copia a un temporal y se abre con `read_only(true)` (límite 25 MB / 10 000 filas).
+  Las 8 plantillas son multi-tabla con relaciones (`templates` en `services/databases.rs`).
 - **Meals**: recetas con ingredientes estructurados; consolidación de la compra por
   (nombre normalizado, unidad) — nunca convierte unidades; planner anclado al lunes
   (`week_start`), menús plantilla con `day_offset` relativo; despensa con caducidad solo de
@@ -153,7 +162,17 @@ servicios en `nexus-services` y comandos enrutados por prefijo desde `dispatch.r
   `AiUnavailable` claro sin proveedor). Todas las salidas de IA son propuestas revisables.
 - **Backups**: la restauración SQLite incluye las tablas nuevas (orden respetando FKs) y la
   exportación JSON (version 2) incluye canvases, databases+registros, recetas, despensa,
-  menús, listas y metadatos de archivos.
+  menús, listas y metadatos de archivos; la bóveda queda fuera de la exportación JSON.
+
+- **Vault** (`vault.rs` en core, services, repos y `dispatch_vault.rs`; migración `0012_vault.sql`):
+  `vault_meta` (sal, verificador cifrado, una sola fila) y `vault_entries` (payload cifrado BLOB,
+  soft-delete). La clave se deriva con **Argon2id** (`spawn_blocking`) y cada entrada se cifra con
+  **XChaCha20-Poly1305** y nonce aleatorio de 24 bytes prefijado al blob. La clave vive en memoria
+  (`Zeroizing`) en `Arc<Mutex<Option<Session>>>`, con expiración por inactividad de 15 min; la UI
+  bloquea con el mismo criterio. Restaurar una copia bloquea la bóveda. Las mutaciones auditan
+  con `activity::record` sin valores sensibles y sin `undo_json` con contraseñas. No hay
+  herramientas de agente para la bóveda y no está en ninguna allowlist. Frontend:
+  `pages/Vault.tsx` + `components/vault/` (consulta `["vault", ...]`, evento SSE `vault`).
 
 ## Automation Center (`nexus-automation`)
 
@@ -217,9 +236,9 @@ Tablas: `projects`, `tasks` (jerárquicas, soft-delete), `events` (calendario), 
 (FTS5 sincronizada transaccionalmente), `inbox_items`, `conversations`, `chat_messages`,
 `agent_runs`, `tool_calls`, `approvals`, `activity_events` (con `undo_json`), `settings`,
 `automations`, `automation_executions`, `automation_step_logs`, `automation_approvals`,
-`automation_fired_marks`, `files`, `canvases`, `databases`, `db_fields`, `db_records`,
+`automation_fired_marks`, `files`, `canvases`, `db_bases`, `databases` (tablas), `db_fields`, `db_records`,
 `db_views`, `recipes`, `meal_plan_entries`, `menu_templates`, `shopping_lists`,
-`shopping_items`, `pantry_items`.
+`shopping_items`, `pantry_items`, `vault_meta`, `vault_entries`.
 
 - **Undo**: las mutaciones guardan el estado previo o la operación inversa; `activity.undo` la
   aplica y consume el registro (no doble undo).
@@ -235,7 +254,7 @@ Tablas: `projects`, `tasks` (jerárquicas, soft-delete), `events` (calendario), 
 - **Temas y paletas**: variables CSS (`--background`, `--primary`, `--accent`, …) con 18 paletas ×
   dark/light definidas en `index.css` (6 básicas de acento + 8 avanzadas de tema completo: Nord,
   Dracula, Tokyo Night, Catppuccin, Gruvbox, Everforest, Kanagawa, Cyberpunk + 4 otras: Odysseus,
-  Expedition 33, Vice City, Blackwall); Tailwind 4 las
+  Expedition 33, Vice City, Blackwall, Fiera deidad); Tailwind 4 las
   mapea con `@theme inline`. El store aplica
   `data-palette` + clase `dark/light` al instante, persiste en localStorage (anti-flash en
   `index.html`) y sincroniza con el backend (`settings.update`).
@@ -247,6 +266,9 @@ Tablas: `projects`, `tasks` (jerárquicas, soft-delete), `events` (calendario), 
 - Servicio HTTP **solo en 127.0.0.1**, token de sesión por arranque, comprobación de `Host`
   loopback (mitiga DNS-rebinding) y CORS restringido a orígenes de desarrollo/Tauri.
 - Credenciales exclusivamente en backend; archivo de datos con permisos `0600`.
+- Bóveda de contraseñas: cifrado autenticado por entrada con clave derivada de la contraseña
+  maestra (Argon2id); la maestra no se persiste; bloqueo por inactividad; fuera del alcance de
+  los agentes y de la exportación JSON.
 - Validación de entrada en servicios (longitudes, enums, fechas, URLs, ciclos de subtareas).
 - Herramientas de agentes con riesgo declarado, permisos configurables y aprobaciones auditadas.
 - Errores centralizados (`NexusError` con código estable) y logs estructurados (`tracing`).
@@ -267,9 +289,16 @@ Tablas: `projects`, `tasks` (jerárquicas, soft-delete), `events` (calendario), 
 - `nexus-services/tests/canvas.rs` (13): CRUD, duplicado con ids nuevos, documento idéntico
   tras guardar/recuperar, validación de tipos/aristas/ids, plantillas, export/import JSON,
   task_ref con tarea real, auditoría.
-- `nexus-services/tests/databases.rs` (21 + 5 del parser): CRUD, validaciones por tipo,
-  reorder y soft-delete de campos, fórmulas e2e, filtros AND/OR, relaciones y limpieza,
-  vistas, import CSV con mapeo, export roundtrip, plantillas, adjuntos.
+- `nexus-services/tests/databases.rs` (30): bases con sus tablas y conteos, borrado en cascada
+  de una base, CRUD, validaciones por tipo, reorder y soft-delete de campos, fórmulas e2e,
+  filtros AND/OR, relaciones y limpieza, vistas, import CSV con mapeo, export roundtrip,
+  plantillas, adjuntos, importación de bases JSON/SQL/SQLite. Los tests unitarios de
+  `database_transfer.rs` cubren el parser SQL (claves ajenas, expresiones rechazadas) y JSON.
+- `nexus-services/tests/vault.rs` (7): ciclo lock/unlock, contraseña maestra corta o incorrecta,
+  cifrado en reposo comprobado con SQL crudo, CRUD con auditoría sin secretos, validación de
+  entradas, generador y fortaleza.
+- `nexus-tools/src/tools_databases.rs`: crear base/tabla/campo y registros con herramientas,
+  riesgos Read/Write y base inexistente rechazada.
 - `nexus-services/tests/meals.rs` (18): recetas, escalado de raciones, planner, menús,
   consolidación de compra (unidades incompatibles nunca se suman), despensa, caducidades,
   pantry_matches, nutrición IA descartada.

@@ -6,12 +6,13 @@
 use std::collections::{HashMap, HashSet};
 
 use nexus_core::{
-    new_id, AiFieldProposal, AiStructureProposal, CreateDatabase, CreateDbField, CreateDbRecord,
-    CreateDbView, Database, DatabaseDetail, DatabaseSummary, DbCardinality, DbField, DbFieldConfig,
-    DbFieldKind, DbRecord, DbSelectOption, DbSortDir, DbTemplate, DbTemplateField, DbView,
-    DbViewConfig, DbViewKind, DuplicatePair, ExportResult, ImportPreview, ImportRequest,
-    ImportResult, ImportRowError, NexusError, RecordPage, RecordPreview, RecordQuery, Result,
-    UpdateDatabase, UpdateDbField, UpdateDbRecord, UpdateDbView, DATABASE_COLORS, OPTION_COLORS,
+    new_id, AiFieldProposal, AiStructureProposal, CreateDatabase, CreateDbBase, CreateDbField,
+    CreateDbRecord, CreateDbView, Database, DatabaseDetail, DatabaseSummary, DbBase, DbBaseDetail,
+    DbBaseSummary, DbCardinality, DbField, DbFieldConfig, DbFieldKind, DbRecord, DbSelectOption,
+    DbSortDir, DbTemplate, DbTemplateField, DbTemplateTable, DbView, DbViewConfig, DbViewKind,
+    DuplicatePair, ExportResult, ImportPreview, ImportRequest, ImportResult, ImportRowError,
+    NexusError, RecordPage, RecordPreview, RecordQuery, Result, UpdateDatabase, UpdateDbBase,
+    UpdateDbField, UpdateDbRecord, UpdateDbView, DATABASE_COLORS, OPTION_COLORS,
 };
 use nexus_db::{repos, Db};
 use serde_json::{json, Map, Value};
@@ -818,11 +819,11 @@ impl DatabaseService {
     // ------------------------------------------------------------------ bases
 
     pub async fn list(&self) -> Result<Vec<DatabaseSummary>> {
-        repos::databases::list_databases(&self.db).await
+        repos::databases::list_databases(&self.db, None).await
     }
 
     pub async fn get(&self, id: &str) -> Result<DatabaseDetail> {
-        let summaries = repos::databases::list_databases(&self.db).await?;
+        let summaries = repos::databases::list_databases(&self.db, None).await?;
         let summary = summaries
             .into_iter()
             .find(|s| s.database.id == id)
@@ -857,11 +858,115 @@ impl DatabaseService {
         Ok(())
     }
 
+    // ------------------------------------------------- bases (contenedores)
+
+    pub async fn list_bases(&self) -> Result<Vec<DbBaseSummary>> {
+        repos::databases::list_bases(&self.db).await
+    }
+
+    pub async fn get_base(&self, id: &str) -> Result<DbBaseDetail> {
+        let summary = repos::databases::list_bases(&self.db)
+            .await?
+            .into_iter()
+            .find(|s| s.base.id == id)
+            .ok_or_else(|| NexusError::not_found("base de datos", id))?;
+        let tables = repos::databases::list_databases(&self.db, Some(id)).await?;
+        Ok(DbBaseDetail { summary, tables })
+    }
+
+    pub async fn create_base(&self, data: CreateDbBase, actor: &str) -> Result<DbBase> {
+        Self::validate_database_meta(&data.name, &data.description, &data.icon, &data.color)?;
+        let mut data = data;
+        data.name = data.name.trim().to_string();
+        let base = repos::databases::create_base(&self.db, &new_id(), &data).await?;
+        repos::activity::record(
+            &self.db,
+            "created",
+            "database",
+            Some(&base.id),
+            &format!("Base de datos creada: {}", base.name),
+            actor,
+            None,
+        )
+        .await?;
+        Ok(base)
+    }
+
+    pub async fn update_base(&self, id: &str, patch: UpdateDbBase, actor: &str) -> Result<DbBase> {
+        let before = repos::databases::get_base(&self.db, id).await?;
+        let name = patch.name.clone().unwrap_or(before.name.clone());
+        let desc = patch
+            .description
+            .clone()
+            .unwrap_or(before.description.clone());
+        let icon = patch.icon.clone().unwrap_or(before.icon.clone());
+        let color = patch.color.clone().unwrap_or(before.color.clone());
+        Self::validate_database_meta(&name, &desc, &icon, &color)?;
+        let base = repos::databases::update_base(&self.db, id, &patch).await?;
+        repos::activity::record(
+            &self.db,
+            "updated",
+            "database",
+            Some(id),
+            &format!("Base de datos actualizada: {}", base.name),
+            actor,
+            None,
+        )
+        .await?;
+        Ok(base)
+    }
+
+    /// Borra la base y todas sus tablas (cada una con la limpieza de relaciones habitual).
+    pub async fn delete_base(&self, id: &str, actor: &str) -> Result<()> {
+        let base = repos::databases::get_base(&self.db, id).await?;
+        let tables = repos::databases::list_databases(&self.db, Some(id)).await?;
+        for table in &tables {
+            self.delete(&table.database.id, actor).await?;
+        }
+        let mut tx = self.db.pool.begin().await.map_err(nexus_db::db_err)?;
+        repos::databases::soft_delete_base_tx(&mut tx, id).await?;
+        tx.commit().await.map_err(nexus_db::db_err)?;
+        repos::activity::record(
+            &self.db,
+            "deleted",
+            "database",
+            Some(id),
+            &format!("Base de datos eliminada: {}", base.name),
+            actor,
+            None,
+        )
+        .await?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------ tablas
+
     pub async fn create(&self, data: CreateDatabase, actor: &str) -> Result<Database> {
         Self::validate_database_meta(&data.name, &data.description, &data.icon, &data.color)?;
         let mut data = data;
         data.name = data.name.trim().to_string();
-        let database = repos::databases::create_database(&self.db, &new_id(), &data).await?;
+        let base_id = match data.base_id.clone() {
+            Some(bid) => {
+                repos::databases::get_base(&self.db, &bid).await?;
+                bid
+            }
+            None => {
+                repos::databases::create_base(
+                    &self.db,
+                    &new_id(),
+                    &CreateDbBase {
+                        name: data.name.clone(),
+                        description: data.description.clone(),
+                        icon: data.icon.clone(),
+                        color: data.color.clone(),
+                    },
+                )
+                .await?
+                .id
+            }
+        };
+        let database =
+            repos::databases::create_database(&self.db, &new_id(), &base_id, &data).await?;
         // Vista de tabla por defecto para que la base sea usable al instante.
         repos::databases::create_view(
             &self.db,
@@ -954,6 +1059,7 @@ impl DatabaseService {
         let copy = self
             .create(
                 CreateDatabase {
+                    base_id: Some(original.base_id.clone()),
                     name: format!("{} (copia)", original.name),
                     description: original.description.clone(),
                     icon: original.icon.clone(),
@@ -964,11 +1070,8 @@ impl DatabaseService {
             .await?;
 
         let mut field_map: HashMap<String, String> = HashMap::new();
-        let source_fields: HashMap<String, &DbField> = source
-            .fields
-            .iter()
-            .map(|f| (f.id.clone(), f))
-            .collect();
+        let source_fields: HashMap<String, &DbField> =
+            source.fields.iter().map(|f| (f.id.clone(), f)).collect();
         for f in &source.fields {
             let mut config = f.config.clone();
             if config.target_database_id.as_deref() == Some(id) {
@@ -990,10 +1093,8 @@ impl DatabaseService {
         }
 
         let records = repos::databases::all_records(&self.db, id).await?;
-        let record_map: HashMap<String, String> = records
-            .iter()
-            .map(|r| (r.id.clone(), new_id()))
-            .collect();
+        let record_map: HashMap<String, String> =
+            records.iter().map(|r| (r.id.clone(), new_id())).collect();
         for record in &records {
             let mut values = Map::new();
             for (fid, value) in &record.values {
@@ -1001,12 +1102,10 @@ impl DatabaseService {
                     continue;
                 };
                 let mut new_value = value.clone();
-                let self_relation = source_fields
-                    .get(fid)
-                    .is_some_and(|f| {
-                        f.kind == DbFieldKind::Relation
-                            && f.config.target_database_id.as_deref() == Some(id)
-                    });
+                let self_relation = source_fields.get(fid).is_some_and(|f| {
+                    f.kind == DbFieldKind::Relation
+                        && f.config.target_database_id.as_deref() == Some(id)
+                });
                 if self_relation {
                     if let Value::Array(arr) = &new_value {
                         new_value = Value::Array(
@@ -1026,10 +1125,7 @@ impl DatabaseService {
                 }
                 values.insert(new_fid.clone(), new_value);
             }
-            let new_record_id = record_map
-                .get(&record.id)
-                .cloned()
-                .unwrap_or_else(new_id);
+            let new_record_id = record_map.get(&record.id).cloned().unwrap_or_else(new_id);
             repos::databases::create_record(&self.db, &new_record_id, &copy.id, &values).await?;
         }
 
@@ -1971,79 +2067,12 @@ impl DatabaseService {
         templates::all()
     }
 
-    pub async fn install_template(&self, template_id: &str, actor: &str) -> Result<DatabaseDetail> {
+    pub async fn install_template(&self, template_id: &str, actor: &str) -> Result<DbBaseDetail> {
         let t = templates::all()
             .into_iter()
             .find(|t| t.id == template_id)
             .ok_or_else(|| NexusError::not_found("plantilla", template_id))?;
-        let database = self
-            .create(
-                CreateDatabase {
-                    name: t.name.clone(),
-                    description: t.description.clone(),
-                    icon: t.icon.clone(),
-                    color: t.color.clone(),
-                },
-                actor,
-            )
-            .await?;
-        let mut by_name: HashMap<String, DbField> = HashMap::new();
-        for tf in &t.fields {
-            let f = self
-                .create_field(
-                    &database.id,
-                    CreateDbField {
-                        name: tf.name.clone(),
-                        kind: tf.kind,
-                        config: tf.config.clone(),
-                        position: None,
-                    },
-                    actor,
-                )
-                .await?;
-            by_name.insert(tf.name.clone(), f);
-        }
-        for sample in &t.sample_records {
-            let mut values = Map::new();
-            for (name, v) in sample {
-                if let Some(f) = by_name.get(name) {
-                    values.insert(f.id.clone(), v.clone());
-                }
-            }
-            self.create_record(&database.id, CreateDbRecord { values }, actor)
-                .await?;
-        }
-        // La vista de tabla por defecto ya existe: la primera plantilla-table
-        // la actualiza en vez de duplicar; el resto se crean.
-        let existing_views = repos::databases::list_views(&self.db, &database.id).await?;
-        for (i, cv) in t.views.iter().enumerate() {
-            let mut config = cv.config.clone();
-            remap_view_config(&mut config, &by_name, &t.fields);
-            if i == 0 && cv.kind == DbViewKind::Table {
-                if let Some(v) = existing_views.first() {
-                    self.update_view(
-                        &v.id,
-                        UpdateDbView {
-                            name: Some(cv.name.clone()),
-                            kind: Some(cv.kind),
-                            config: Some(config),
-                        },
-                    )
-                    .await?;
-                    continue;
-                }
-            }
-            self.create_view(
-                &database.id,
-                CreateDbView {
-                    name: cv.name.clone(),
-                    kind: cv.kind,
-                    config,
-                },
-            )
-            .await?;
-        }
-        self.get(&database.id).await
+        self.install_blueprint(&t, actor).await
     }
 
     // ---------------------------------------------------------------- IA (solo propuestas)
@@ -2557,7 +2586,7 @@ fn levenshtein(a: &str, b: &str) -> usize {
 
 /// Reescribe una config de vista de plantilla usando nombres simbólicos
 /// ("$Nombre del campo") a ids reales.
-fn remap_view_config(
+pub(crate) fn remap_view_config(
     config: &mut DbViewConfig,
     by_name: &HashMap<String, DbField>,
     fields: &[DbTemplateField],
@@ -2624,13 +2653,16 @@ fn remap_view_config_ids(config: &mut DbViewConfig, field_map: &HashMap<String, 
     config.group_field_id = config.group_field_id.as_deref().and_then(resolve);
     config.date_field_id = config.date_field_id.as_deref().and_then(resolve);
     config.image_field_id = config.image_field_id.as_deref().and_then(resolve);
-    config.filters.filters.retain_mut(|f| match resolve(&f.field_id) {
-        Some(id) => {
-            f.field_id = id;
-            true
-        }
-        None => false,
-    });
+    config
+        .filters
+        .filters
+        .retain_mut(|f| match resolve(&f.field_id) {
+            Some(id) => {
+                f.field_id = id;
+                true
+            }
+            None => false,
+        });
     config.sorts.retain_mut(|s| match resolve(&s.field_id) {
         Some(id) => {
             s.field_id = id;
@@ -2644,7 +2676,7 @@ fn remap_view_config_ids(config: &mut DbViewConfig, field_map: &HashMap<String, 
 // Plantillas reales
 // ===========================================================================
 
-mod templates {
+pub(crate) mod templates {
     use super::*;
 
     fn opt(id: &str, label: &str, color: &str) -> DbSelectOption {
@@ -2655,60 +2687,59 @@ mod templates {
         }
     }
 
-    fn text(name: &str) -> DbTemplateField {
+    fn fld(name: &str, kind: DbFieldKind, config: DbFieldConfig) -> DbTemplateField {
         DbTemplateField {
             name: name.into(),
-            kind: DbFieldKind::Text,
-            config: DbFieldConfig::default(),
+            kind,
+            config,
+            relation_to: None,
         }
+    }
+
+    fn text(name: &str) -> DbTemplateField {
+        fld(name, DbFieldKind::Text, DbFieldConfig::default())
     }
 
     fn long(name: &str) -> DbTemplateField {
-        DbTemplateField {
-            name: name.into(),
-            kind: DbFieldKind::LongText,
-            config: DbFieldConfig::default(),
-        }
-    }
-
-    fn sel(name: &str, options: Vec<DbSelectOption>) -> DbTemplateField {
-        DbTemplateField {
-            name: name.into(),
-            kind: DbFieldKind::Select,
-            config: DbFieldConfig {
-                options,
-                ..Default::default()
-            },
-        }
-    }
-
-    fn multi(name: &str, options: Vec<DbSelectOption>) -> DbTemplateField {
-        DbTemplateField {
-            name: name.into(),
-            kind: DbFieldKind::Multiselect,
-            config: DbFieldConfig {
-                options,
-                ..Default::default()
-            },
-        }
+        fld(name, DbFieldKind::LongText, DbFieldConfig::default())
     }
 
     fn kind(name: &str, k: DbFieldKind) -> DbTemplateField {
-        DbTemplateField {
-            name: name.into(),
-            kind: k,
-            config: DbFieldConfig::default(),
-        }
+        fld(name, k, DbFieldConfig::default())
     }
 
-    fn formula(name: &str, expr: &str) -> DbTemplateField {
-        DbTemplateField {
-            name: name.into(),
-            kind: DbFieldKind::Formula,
-            config: DbFieldConfig {
-                expression: Some(expr.into()),
+    fn sel(name: &str, options: Vec<DbSelectOption>) -> DbTemplateField {
+        fld(
+            name,
+            DbFieldKind::Select,
+            DbFieldConfig {
+                options,
                 ..Default::default()
             },
+        )
+    }
+
+    fn multi(name: &str, options: Vec<DbSelectOption>) -> DbTemplateField {
+        fld(
+            name,
+            DbFieldKind::Multiselect,
+            DbFieldConfig {
+                options,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Relación hacia otra tabla de la misma plantilla (por clave).
+    fn rel(name: &str, target: &str, cardinality: DbCardinality) -> DbTemplateField {
+        DbTemplateField {
+            name: name.into(),
+            kind: DbFieldKind::Relation,
+            config: DbFieldConfig {
+                cardinality: Some(cardinality),
+                ..Default::default()
+            },
+            relation_to: Some(target.into()),
         }
     }
 
@@ -2738,360 +2769,772 @@ mod templates {
         }
     }
 
-    fn calendar_view(name: &str, date: &str) -> CreateDbView {
-        CreateDbView {
+    #[allow(clippy::too_many_arguments)]
+    fn tabla(
+        key: &str,
+        name: &str,
+        icon: &str,
+        color: &str,
+        fields: Vec<DbTemplateField>,
+        sample_records: Vec<Map<String, Value>>,
+        views: Vec<CreateDbView>,
+    ) -> DbTemplateTable {
+        DbTemplateTable {
+            key: key.into(),
             name: name.into(),
-            kind: DbViewKind::Calendar,
-            config: DbViewConfig {
-                date_field_id: Some(format!("${date}")),
-                ..Default::default()
-            },
+            description: String::new(),
+            icon: icon.into(),
+            color: color.into(),
+            fields,
+            sample_records,
+            views,
         }
     }
 
-    fn list_view(name: &str) -> CreateDbView {
-        CreateDbView {
+    fn base(
+        id: &str,
+        name: &str,
+        description: &str,
+        icon: &str,
+        color: &str,
+        tables: Vec<DbTemplateTable>,
+    ) -> DbTemplate {
+        DbTemplate {
+            id: id.into(),
             name: name.into(),
-            kind: DbViewKind::List,
-            config: DbViewConfig::default(),
+            description: description.into(),
+            icon: icon.into(),
+            color: color.into(),
+            tables,
         }
     }
 
     pub fn all() -> Vec<DbTemplate> {
         vec![
-            DbTemplate {
-                id: "videojuegos".into(),
-                name: "Videojuegos".into(),
-                description: "Tu biblioteca de videojuegos: plataforma, estado y puntuación.".into(),
-                icon: "gamepad-2".into(),
-                color: "purple".into(),
-                fields: vec![
-                    text("Título"),
-                    sel("Plataforma", vec![
-                        opt("pc", "PC", "blue"), opt("ps5", "PlayStation 5", "purple"),
-                        opt("switch", "Nintendo Switch", "red"), opt("xbox", "Xbox", "green"),
-                    ]),
-                    sel("Estado", vec![
-                        opt("pendiente", "Pendiente", "gray"), opt("jugando", "Jugando", "blue"),
-                        opt("completado", "Completado", "green"), opt("abandonado", "Abandonado", "orange"),
-                    ]),
-                    kind("Nota", DbFieldKind::Rating),
-                    multi("Género", vec![
-                        opt("rpg", "RPG", "purple"), opt("accion", "Acción", "red"),
-                        opt("aventura", "Aventura", "blue"), opt("estrategia", "Estrategia", "green"),
-                    ]),
-                    kind("Horas jugadas", DbFieldKind::Integer),
-                    kind("Fecha de compra", DbFieldKind::Date),
-                    long("Comentario"),
+            base(
+                "videojuegos",
+                "Videojuegos",
+                "Tu biblioteca de juegos y los estudios que los crean.",
+                "gamepad-2",
+                "purple",
+                vec![
+                    tabla(
+                        "juegos",
+                        "Juegos",
+                        "gamepad-2",
+                        "purple",
+                        vec![
+                            text("Título"),
+                            sel(
+                                "Plataforma",
+                                vec![
+                                    opt("pc", "PC", "blue"),
+                                    opt("ps5", "PlayStation 5", "purple"),
+                                    opt("switch", "Nintendo Switch", "red"),
+                                ],
+                            ),
+                            sel(
+                                "Estado",
+                                vec![
+                                    opt("pendiente", "Pendiente", "gray"),
+                                    opt("jugando", "Jugando", "blue"),
+                                    opt("completado", "Completado", "green"),
+                                ],
+                            ),
+                            kind("Nota", DbFieldKind::Rating),
+                            multi(
+                                "Géneros",
+                                vec![
+                                    opt("rpg", "RPG", "purple"),
+                                    opt("accion", "Acción", "red"),
+                                    opt("aventura", "Aventura", "blue"),
+                                ],
+                            ),
+                            kind("Horas jugadas", DbFieldKind::Integer),
+                            kind("Fecha de compra", DbFieldKind::Date),
+                            long("Comentario"),
+                        ],
+                        vec![
+                            rec(&[
+                                ("Título", json!("The Legend of Zelda: Tears of the Kingdom")),
+                                ("Plataforma", json!("switch")),
+                                ("Estado", json!("completado")),
+                                ("Nota", json!(5)),
+                                ("Horas jugadas", json!(185)),
+                                ("Géneros", json!(["aventura", "accion"])),
+                                ("Fecha de compra", json!("2023-05-12")),
+                            ]),
+                            rec(&[
+                                ("Título", json!("Baldur's Gate 3")),
+                                ("Plataforma", json!("pc")),
+                                ("Estado", json!("jugando")),
+                                ("Nota", json!(5)),
+                                ("Horas jugadas", json!(92)),
+                                ("Géneros", json!(["rpg"])),
+                            ]),
+                            rec(&[
+                                ("Título", json!("Elden Ring")),
+                                ("Plataforma", json!("ps5")),
+                                ("Estado", json!("pendiente")),
+                                ("Horas jugadas", json!(0)),
+                                ("Géneros", json!(["accion", "rpg"])),
+                            ]),
+                        ],
+                        vec![
+                            table_view("Biblioteca"),
+                            kanban_view("Por estado", "Estado"),
+                        ],
+                    ),
+                    tabla(
+                        "estudios",
+                        "Estudios",
+                        "building-2",
+                        "blue",
+                        vec![
+                            text("Nombre"),
+                            kind("País", DbFieldKind::Text),
+                            kind("Fundación", DbFieldKind::Integer),
+                            rel("Juegos", "juegos", DbCardinality::ManyToMany),
+                        ],
+                        vec![
+                            rec(&[
+                                ("Nombre", json!("Nintendo")),
+                                ("País", json!("Japón")),
+                                ("Fundación", json!(1889)),
+                                (
+                                    "Juegos",
+                                    json!(["The Legend of Zelda: Tears of the Kingdom"]),
+                                ),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Larian Studios")),
+                                ("País", json!("Bélgica")),
+                                ("Fundación", json!(1996)),
+                                ("Juegos", json!(["Baldur's Gate 3"])),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("FromSoftware")),
+                                ("País", json!("Japón")),
+                                ("Fundación", json!(1986)),
+                                ("Juegos", json!(["Elden Ring"])),
+                            ]),
+                        ],
+                        vec![table_view("Estudios")],
+                    ),
                 ],
-                sample_records: vec![
-                    rec(&[
-                        ("Título", json!("The Legend of Zelda: Tears of the Kingdom")),
-                        ("Plataforma", json!("switch")), ("Estado", json!("completado")),
-                        ("Nota", json!(5)), ("Horas jugadas", json!(185)),
-                        ("Género", json!(["aventura", "accion"])),
-                        ("Fecha de compra", json!("2023-05-12")),
-                        ("Comentario", json!("Física y construcción brillante; el subsuelo podría dar más de sí.")),
-                    ]),
-                    rec(&[
-                        ("Título", json!("Baldur's Gate 3")),
-                        ("Plataforma", json!("pc")), ("Estado", json!("jugando")),
-                        ("Nota", json!(5)), ("Horas jugadas", json!(92)),
-                        ("Fecha de compra", json!("2023-08-03")),
-                    ]),
-                    rec(&[
-                        ("Título", json!("Elden Ring")),
-                        ("Plataforma", json!("ps5")), ("Estado", json!("pendiente")),
-                        ("Horas jugadas", json!(0)),
-                    ]),
+            ),
+            base(
+                "peliculas_series",
+                "Películas y series",
+                "Películas vistas o pendientes, con sus actores.",
+                "clapperboard",
+                "red",
+                vec![
+                    tabla(
+                        "peliculas",
+                        "Películas",
+                        "clapperboard",
+                        "red",
+                        vec![
+                            text("Título"),
+                            kind("Año", DbFieldKind::Integer),
+                            multi(
+                                "Género",
+                                vec![
+                                    opt("drama", "Drama", "blue"),
+                                    opt("comedia", "Comedia", "yellow"),
+                                    opt("ciencia_ficcion", "Ciencia ficción", "purple"),
+                                    opt("thriller", "Thriller", "red"),
+                                ],
+                            ),
+                            kind("Valoración", DbFieldKind::Rating),
+                            sel(
+                                "Estado",
+                                vec![
+                                    opt("pendiente", "Pendiente", "gray"),
+                                    opt("viendo", "Viendo", "blue"),
+                                    opt("vista", "Vista", "green"),
+                                ],
+                            ),
+                            kind("Duración (min)", DbFieldKind::Integer),
+                            rel("Actores", "actores", DbCardinality::ManyToMany),
+                            long("Comentario"),
+                        ],
+                        vec![
+                            rec(&[
+                                ("Título", json!("Blade Runner 2049")),
+                                ("Año", json!(2017)),
+                                ("Género", json!(["ciencia_ficcion"])),
+                                ("Valoración", json!(5)),
+                                ("Estado", json!("vista")),
+                                ("Duración (min)", json!(164)),
+                                ("Actores", json!(["Ryan Gosling"])),
+                            ]),
+                            rec(&[
+                                ("Título", json!("Parásitos")),
+                                ("Año", json!(2019)),
+                                ("Género", json!(["thriller", "drama"])),
+                                ("Valoración", json!(5)),
+                                ("Estado", json!("vista")),
+                                ("Duración (min)", json!(132)),
+                                ("Actores", json!(["Song Kang-ho"])),
+                            ]),
+                            rec(&[
+                                ("Título", json!("Dune: Parte dos")),
+                                ("Año", json!(2024)),
+                                ("Género", json!(["ciencia_ficcion"])),
+                                ("Estado", json!("pendiente")),
+                                ("Duración (min)", json!(166)),
+                                ("Actores", json!(["Zendaya"])),
+                            ]),
+                        ],
+                        vec![table_view("Películas"), kanban_view("Por estado", "Estado")],
+                    ),
+                    tabla(
+                        "actores",
+                        "Actores",
+                        "user-round",
+                        "purple",
+                        vec![
+                            text("Nombre"),
+                            kind("Nacionalidad", DbFieldKind::Text),
+                            kind("Nacimiento", DbFieldKind::Date),
+                        ],
+                        vec![
+                            rec(&[
+                                ("Nombre", json!("Ryan Gosling")),
+                                ("Nacionalidad", json!("Canadá")),
+                                ("Nacimiento", json!("1980-11-12")),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Song Kang-ho")),
+                                ("Nacionalidad", json!("Corea del Sur")),
+                                ("Nacimiento", json!("1967-01-17")),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Zendaya")),
+                                ("Nacionalidad", json!("Estados Unidos")),
+                                ("Nacimiento", json!("1996-09-01")),
+                            ]),
+                        ],
+                        vec![table_view("Actores")],
+                    ),
                 ],
-                views: vec![table_view("Biblioteca"), kanban_view("Por estado", "Estado")],
-            },
-            DbTemplate {
-                id: "peliculas_series".into(),
-                name: "Películas y series".into(),
-                description: "Watchlist con tipo, estado, plataforma y valoración.".into(),
-                icon: "clapperboard".into(),
-                color: "red".into(),
-                fields: vec![
-                    text("Título"),
-                    sel("Tipo", vec![opt("pelicula", "Película", "blue"), opt("serie", "Serie", "purple")]),
-                    sel("Estado", vec![
-                        opt("quiero_ver", "Quiero ver", "gray"), opt("viendo", "Viendo", "blue"),
-                        opt("vista", "Vista", "green"),
-                    ]),
-                    kind("Año", DbFieldKind::Integer),
-                    kind("Valoración", DbFieldKind::Rating),
-                    sel("Plataforma", vec![
-                        opt("netflix", "Netflix", "red"), opt("prime", "Prime Video", "blue"),
-                        opt("max", "Max", "purple"), opt("cine", "Cine", "yellow"),
-                    ]),
-                    long("Notas"),
+            ),
+            base(
+                "libros",
+                "Biblioteca de libros",
+                "Lecturas, reseñas y los autores que sigues.",
+                "book-open",
+                "green",
+                vec![
+                    tabla(
+                        "libros",
+                        "Libros",
+                        "book-open",
+                        "green",
+                        vec![
+                            text("Título"),
+                            sel(
+                                "Estado",
+                                vec![
+                                    opt("pendiente", "Pendiente", "gray"),
+                                    opt("leyendo", "Leyendo", "blue"),
+                                    opt("leido", "Leído", "green"),
+                                ],
+                            ),
+                            kind("Páginas", DbFieldKind::Integer),
+                            kind("Valoración", DbFieldKind::Rating),
+                            kind("Fecha de lectura", DbFieldKind::Date),
+                            rel("Autor", "autores", DbCardinality::OneToMany),
+                            long("Reseña"),
+                        ],
+                        vec![
+                            rec(&[
+                                ("Título", json!("Cien años de soledad")),
+                                ("Estado", json!("leido")),
+                                ("Páginas", json!(471)),
+                                ("Valoración", json!(5)),
+                                ("Fecha de lectura", json!("2023-01-10")),
+                                ("Autor", json!(["Gabriel García Márquez"])),
+                            ]),
+                            rec(&[
+                                ("Título", json!("La mano izquierda de la oscuridad")),
+                                ("Estado", json!("leyendo")),
+                                ("Páginas", json!(304)),
+                                ("Autor", json!(["Ursula K. Le Guin"])),
+                            ]),
+                            rec(&[
+                                ("Título", json!("Dune")),
+                                ("Estado", json!("pendiente")),
+                                ("Páginas", json!(688)),
+                                ("Autor", json!(["Frank Herbert"])),
+                            ]),
+                        ],
+                        vec![table_view("Libros"), kanban_view("Por estado", "Estado")],
+                    ),
+                    tabla(
+                        "autores",
+                        "Autores",
+                        "pen-line",
+                        "orange",
+                        vec![text("Nombre"), kind("Nacionalidad", DbFieldKind::Text)],
+                        vec![
+                            rec(&[
+                                ("Nombre", json!("Gabriel García Márquez")),
+                                ("Nacionalidad", json!("Colombia")),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Ursula K. Le Guin")),
+                                ("Nacionalidad", json!("Estados Unidos")),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Frank Herbert")),
+                                ("Nacionalidad", json!("Estados Unidos")),
+                            ]),
+                        ],
+                        vec![table_view("Autores")],
+                    ),
                 ],
-                sample_records: vec![
-                    rec(&[
-                        ("Título", json!("Dune: Parte Dos")), ("Tipo", json!("pelicula")),
-                        ("Estado", json!("vista")), ("Año", json!(2024)),
-                        ("Valoración", json!(5)), ("Plataforma", json!("cine")),
-                    ]),
-                    rec(&[
-                        ("Título", json!("Severance")), ("Tipo", json!("serie")),
-                        ("Estado", json!("viendo")), ("Año", json!(2022)), ("Valoración", json!(5)),
-                    ]),
-                    rec(&[
-                        ("Título", json!("Perfect Days")), ("Tipo", json!("pelicula")),
-                        ("Estado", json!("quiero_ver")), ("Año", json!(2023)),
-                    ]),
+            ),
+            base(
+                "inventario_hardware",
+                "Inventario de hardware",
+                "Equipos, su estado y dónde están.",
+                "cpu",
+                "blue",
+                vec![
+                    tabla(
+                        "equipos",
+                        "Equipos",
+                        "cpu",
+                        "blue",
+                        vec![
+                            text("Nombre"),
+                            sel(
+                                "Tipo",
+                                vec![
+                                    opt("portatil", "Portátil", "blue"),
+                                    opt("sobremesa", "Sobremesa", "gray"),
+                                    opt("monitor", "Monitor", "purple"),
+                                    opt("periferico", "Periférico", "green"),
+                                ],
+                            ),
+                            text("Marca"),
+                            sel(
+                                "Estado",
+                                vec![
+                                    opt("activo", "Activo", "green"),
+                                    opt("reparacion", "En reparación", "orange"),
+                                    opt("retirado", "Retirado", "gray"),
+                                ],
+                            ),
+                            kind("Precio", DbFieldKind::Decimal),
+                            kind("Compra", DbFieldKind::Date),
+                            kind("Garantía hasta", DbFieldKind::Date),
+                            rel("Ubicación", "ubicaciones", DbCardinality::OneToMany),
+                        ],
+                        vec![
+                            rec(&[
+                                ("Nombre", json!("ThinkPad X1 Carbon")),
+                                ("Tipo", json!("portatil")),
+                                ("Marca", json!("Lenovo")),
+                                ("Estado", json!("activo")),
+                                ("Precio", json!(1450.0)),
+                                ("Compra", json!("2023-03-02")),
+                                ("Garantía hasta", json!("2026-03-02")),
+                                ("Ubicación", json!(["Despacho"])),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Monitor LG 27UL850")),
+                                ("Tipo", json!("monitor")),
+                                ("Marca", json!("LG")),
+                                ("Estado", json!("activo")),
+                                ("Precio", json!(399.0)),
+                                ("Compra", json!("2023-06-15")),
+                                ("Ubicación", json!(["Despacho"])),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Teclado Keychron K2")),
+                                ("Tipo", json!("periferico")),
+                                ("Marca", json!("Keychron")),
+                                ("Estado", json!("reparacion")),
+                                ("Precio", json!(89.0)),
+                                ("Compra", json!("2022-11-20")),
+                                ("Ubicación", json!(["Sala de reuniones"])),
+                            ]),
+                        ],
+                        vec![table_view("Equipos"), kanban_view("Por estado", "Estado")],
+                    ),
+                    tabla(
+                        "ubicaciones",
+                        "Ubicaciones",
+                        "map-pin",
+                        "orange",
+                        vec![text("Nombre"), kind("Planta", DbFieldKind::Text)],
+                        vec![
+                            rec(&[("Nombre", json!("Despacho")), ("Planta", json!("2.ª"))]),
+                            rec(&[
+                                ("Nombre", json!("Sala de reuniones")),
+                                ("Planta", json!("1.ª")),
+                            ]),
+                        ],
+                        vec![table_view("Ubicaciones")],
+                    ),
                 ],
-                views: vec![table_view("Todo"), kanban_view("Watchlist", "Estado")],
-            },
-            DbTemplate {
-                id: "libros".into(),
-                name: "Libros".into(),
-                description: "Biblioteca personal: autor, estado de lectura, páginas y progreso.".into(),
-                icon: "book-open".into(),
-                color: "yellow".into(),
-                fields: vec![
-                    text("Título"),
-                    text("Autor"),
-                    sel("Estado", vec![
-                        opt("pendiente", "Pendiente", "gray"), opt("leyendo", "Leyendo", "blue"),
-                        opt("leido", "Leído", "green"),
-                    ]),
-                    kind("Páginas", DbFieldKind::Integer),
-                    kind("Páginas leídas", DbFieldKind::Integer),
-                    formula("Progreso %", "IF({Páginas} > 0, ROUND({Páginas leídas} / {Páginas} * 100, 0), 0)"),
-                    kind("Valoración", DbFieldKind::Rating),
-                    kind("Fecha de inicio", DbFieldKind::Date),
+            ),
+            base(
+                "cursos",
+                "Formación y cursos",
+                "Cursos en marcha, progreso y formadores.",
+                "graduation-cap",
+                "yellow",
+                vec![
+                    tabla(
+                        "cursos",
+                        "Cursos",
+                        "graduation-cap",
+                        "yellow",
+                        vec![
+                            text("Nombre"),
+                            sel(
+                                "Estado",
+                                vec![
+                                    opt("pendiente", "Pendiente", "gray"),
+                                    opt("en_curso", "En curso", "blue"),
+                                    opt("completado", "Completado", "green"),
+                                ],
+                            ),
+                            kind("Progreso (%)", DbFieldKind::Integer),
+                            kind("Inicio", DbFieldKind::Date),
+                            kind("Fin", DbFieldKind::Date),
+                            kind("Certificado", DbFieldKind::Checkbox),
+                            rel("Formador", "formadores", DbCardinality::ManyToMany),
+                        ],
+                        vec![
+                            rec(&[
+                                ("Nombre", json!("Bases de datos relacionales")),
+                                ("Estado", json!("en_curso")),
+                                ("Progreso (%)", json!(60)),
+                                ("Inicio", json!("2026-01-12")),
+                                ("Formador", json!(["Marta Ruiz"])),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Rust desde cero")),
+                                ("Estado", json!("completado")),
+                                ("Progreso (%)", json!(100)),
+                                ("Inicio", json!("2025-09-01")),
+                                ("Fin", json!("2025-12-15")),
+                                ("Certificado", json!(true)),
+                                ("Formador", json!(["Javier Gómez"])),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Inglés B2")),
+                                ("Estado", json!("pendiente")),
+                                ("Progreso (%)", json!(0)),
+                                ("Formador", json!([])),
+                            ]),
+                        ],
+                        vec![table_view("Cursos"), kanban_view("Por estado", "Estado")],
+                    ),
+                    tabla(
+                        "formadores",
+                        "Formadores",
+                        "users",
+                        "green",
+                        vec![
+                            text("Nombre"),
+                            kind("Especialidad", DbFieldKind::Text),
+                            kind("Web", DbFieldKind::Url),
+                        ],
+                        vec![
+                            rec(&[
+                                ("Nombre", json!("Marta Ruiz")),
+                                ("Especialidad", json!("Bases de datos")),
+                                ("Web", json!("https://example.com/marta")),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Javier Gómez")),
+                                ("Especialidad", json!("Lenguajes de sistemas")),
+                            ]),
+                        ],
+                        vec![table_view("Formadores")],
+                    ),
                 ],
-                sample_records: vec![
-                    rec(&[
-                        ("Título", json!("El nombre del viento")), ("Autor", json!("Patrick Rothfuss")),
-                        ("Estado", json!("leido")), ("Páginas", json!(872)), ("Páginas leídas", json!(872)),
-                        ("Valoración", json!(5)), ("Fecha de inicio", json!("2024-01-10")),
-                    ]),
-                    rec(&[
-                        ("Título", json!("Piranesi")), ("Autor", json!("Susanna Clarke")),
-                        ("Estado", json!("leyendo")), ("Páginas", json!(272)), ("Páginas leídas", json!(120)),
-                        ("Fecha de inicio", json!("2025-03-02")),
-                    ]),
-                    rec(&[
-                        ("Título", json!("Proyecto Hail Mary")), ("Autor", json!("Andy Weir")),
-                        ("Estado", json!("pendiente")), ("Páginas", json!(496)), ("Páginas leídas", json!(0)),
-                    ]),
+            ),
+            base(
+                "coleccion_personal",
+                "Colección personal",
+                "Lo que coleccionas, en qué estantería está y su valor.",
+                "library",
+                "orange",
+                vec![
+                    tabla(
+                        "piezas",
+                        "Piezas",
+                        "library",
+                        "orange",
+                        vec![
+                            text("Nombre"),
+                            sel(
+                                "Categoría",
+                                vec![
+                                    opt("vinilo", "Vinilo", "purple"),
+                                    opt("comic", "Cómic", "red"),
+                                    opt("figura", "Figura", "blue"),
+                                    opt("cartas", "Cartas", "green"),
+                                ],
+                            ),
+                            kind("Año", DbFieldKind::Integer),
+                            sel(
+                                "Estado",
+                                vec![
+                                    opt("nuevo", "Nuevo", "green"),
+                                    opt("usado", "Usado", "blue"),
+                                    opt("danado", "Dañado", "red"),
+                                ],
+                            ),
+                            kind("Valor estimado", DbFieldKind::Decimal),
+                            rel("Estantería", "estanterias", DbCardinality::OneToMany),
+                        ],
+                        vec![
+                            rec(&[
+                                ("Nombre", json!("Abbey Road")),
+                                ("Categoría", json!("vinilo")),
+                                ("Año", json!(1969)),
+                                ("Estado", json!("usado")),
+                                ("Valor estimado", json!(120.0)),
+                                ("Estantería", json!(["Estante del salón"])),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Watchmen (edición completa)")),
+                                ("Categoría", json!("comic")),
+                                ("Año", json!(1987)),
+                                ("Estado", json!("nuevo")),
+                                ("Valor estimado", json!(60.0)),
+                                ("Estantería", json!(["Estante del despacho"])),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Figura Link (Zelda)")),
+                                ("Categoría", json!("figura")),
+                                ("Año", json!(2017)),
+                                ("Estado", json!("usado")),
+                                ("Valor estimado", json!(45.5)),
+                                ("Estantería", json!(["Estante del salón"])),
+                            ]),
+                        ],
+                        vec![
+                            table_view("Piezas"),
+                            kanban_view("Por categoría", "Categoría"),
+                        ],
+                    ),
+                    tabla(
+                        "estanterias",
+                        "Estanterías",
+                        "layout-grid",
+                        "gray",
+                        vec![text("Nombre"), kind("Ubicación", DbFieldKind::Text)],
+                        vec![
+                            rec(&[
+                                ("Nombre", json!("Estante del salón")),
+                                ("Ubicación", json!("Salón, pared norte")),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Estante del despacho")),
+                                ("Ubicación", json!("Despacho")),
+                            ]),
+                        ],
+                        vec![table_view("Estanterías")],
+                    ),
                 ],
-                views: vec![table_view("Biblioteca"), kanban_view("Por estado", "Estado"), calendar_view("Inicios de lectura", "Fecha de inicio")],
-            },
-            DbTemplate {
-                id: "inventario_hardware".into(),
-                name: "Inventario hardware".into(),
-                description: "Equipos y componentes: categoría, ubicación, garantía y valor.".into(),
-                icon: "cpu".into(),
-                color: "cyan".into(),
-                fields: vec![
-                    text("Equipo"),
-                    sel("Categoría", vec![
-                        opt("portatil", "Portátil", "blue"), opt("sobremesa", "Sobremesa", "purple"),
-                        opt("periferico", "Periférico", "green"), opt("componente", "Componente", "orange"),
-                        opt("red", "Red", "gray"),
-                    ]),
-                    text("Marca y modelo"),
-                    text("Número de serie"),
-                    kind("Cantidad", DbFieldKind::Integer),
-                    kind("Precio unitario", DbFieldKind::Decimal),
-                    formula("Valor total", "ROUND({Cantidad} * {Precio unitario}, 2)"),
-                    kind("Fecha de compra", DbFieldKind::Date),
-                    kind("Fin de garantía", DbFieldKind::Date),
-                    sel("Estado", vec![
-                        opt("en_uso", "En uso", "green"), opt("almacenado", "Almacenado", "gray"),
-                        opt("averiado", "Averiado", "red"), opt("vendido", "Vendido", "yellow"),
-                    ]),
-                    text("Ubicación"),
+            ),
+            base(
+                "aplicaciones",
+                "Aplicaciones y suscripciones",
+                "Lo que pagas cada mes y a quién.",
+                "app-window",
+                "cyan",
+                vec![
+                    tabla(
+                        "aplicaciones",
+                        "Aplicaciones",
+                        "app-window",
+                        "cyan",
+                        vec![
+                            text("Nombre"),
+                            sel(
+                                "Categoría",
+                                vec![
+                                    opt("productividad", "Productividad", "blue"),
+                                    opt("ocio", "Ocio", "purple"),
+                                    opt("salud", "Salud", "green"),
+                                ],
+                            ),
+                            kind("Precio mensual", DbFieldKind::Decimal),
+                            sel(
+                                "Estado",
+                                vec![
+                                    opt("activa", "Activa", "green"),
+                                    opt("prueba", "En prueba", "yellow"),
+                                    opt("cancelada", "Cancelada", "gray"),
+                                ],
+                            ),
+                            kind("Renovación", DbFieldKind::Date),
+                            kind("Web", DbFieldKind::Url),
+                            rel("Proveedor", "proveedores", DbCardinality::OneToMany),
+                        ],
+                        vec![
+                            rec(&[
+                                ("Nombre", json!("Notion")),
+                                ("Categoría", json!("productividad")),
+                                ("Precio mensual", json!(8.0)),
+                                ("Estado", json!("activa")),
+                                ("Renovación", json!("2026-12-01")),
+                                ("Web", json!("https://www.notion.so")),
+                                ("Proveedor", json!(["Notion Labs"])),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Spotify")),
+                                ("Categoría", json!("ocio")),
+                                ("Precio mensual", json!(10.99)),
+                                ("Estado", json!("activa")),
+                                ("Renovación", json!("2026-12-20")),
+                                ("Proveedor", json!(["Spotify AB"])),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Gimnasio app")),
+                                ("Categoría", json!("salud")),
+                                ("Precio mensual", json!(0.0)),
+                                ("Estado", json!("prueba")),
+                                ("Proveedor", json!([])),
+                            ]),
+                        ],
+                        vec![
+                            table_view("Aplicaciones"),
+                            kanban_view("Por estado", "Estado"),
+                        ],
+                    ),
+                    tabla(
+                        "proveedores",
+                        "Proveedores",
+                        "building",
+                        "gray",
+                        vec![
+                            text("Nombre"),
+                            kind("Web", DbFieldKind::Url),
+                            kind("Email de soporte", DbFieldKind::Email),
+                        ],
+                        vec![
+                            rec(&[
+                                ("Nombre", json!("Notion Labs")),
+                                ("Web", json!("https://www.notion.so")),
+                                ("Email de soporte", json!("support@notion.so")),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("Spotify AB")),
+                                ("Web", json!("https://www.spotify.com")),
+                            ]),
+                        ],
+                        vec![table_view("Proveedores")],
+                    ),
                 ],
-                sample_records: vec![
-                    rec(&[
-                        ("Equipo", json!("Portátil de trabajo")), ("Categoría", json!("portatil")),
-                        ("Marca y modelo", json!("Framework Laptop 13")), ("Cantidad", json!(1)),
-                        ("Precio unitario", json!(1249.0)), ("Fecha de compra", json!("2024-02-15")),
-                        ("Fin de garantía", json!("2026-02-15")), ("Estado", json!("en_uso")),
-                        ("Ubicación", json!("Escritorio")),
-                    ]),
-                    rec(&[
-                        ("Equipo", json!("Monitor 27\" 4K")), ("Categoría", json!("periferico")),
-                        ("Marca y modelo", json!("Dell U2723QE")), ("Cantidad", json!(2)),
-                        ("Precio unitario", json!(489.99)), ("Estado", json!("en_uso")),
-                        ("Ubicación", json!("Escritorio")),
-                    ]),
-                    rec(&[
-                        ("Equipo", json!("SSD NVMe 2TB")), ("Categoría", json!("componente")),
-                        ("Marca y modelo", json!("Samsung 990 Pro")), ("Cantidad", json!(1)),
-                        ("Precio unitario", json!(159.9)), ("Estado", json!("almacenado")),
-                        ("Ubicación", json!("Cajón componentes")),
-                    ]),
+            ),
+            base(
+                "seguimiento_proyectos",
+                "Seguimiento de proyectos",
+                "Proyectos y las tareas que los componen.",
+                "kanban",
+                "purple",
+                vec![
+                    tabla(
+                        "proyectos",
+                        "Proyectos",
+                        "kanban",
+                        "purple",
+                        vec![
+                            text("Nombre"),
+                            sel(
+                                "Estado",
+                                vec![
+                                    opt("planificado", "Planificado", "gray"),
+                                    opt("en_curso", "En curso", "blue"),
+                                    opt("pausado", "Pausado", "orange"),
+                                    opt("completado", "Completado", "green"),
+                                ],
+                            ),
+                            sel(
+                                "Prioridad",
+                                vec![
+                                    opt("alta", "Alta", "red"),
+                                    opt("media", "Media", "yellow"),
+                                    opt("baja", "Baja", "gray"),
+                                ],
+                            ),
+                            kind("Inicio", DbFieldKind::Date),
+                            kind("Entrega", DbFieldKind::Date),
+                            kind("Progreso (%)", DbFieldKind::Integer),
+                            rel("Tareas", "tareas", DbCardinality::ManyToMany),
+                        ],
+                        vec![
+                            rec(&[
+                                ("Nombre", json!("Rediseño web")),
+                                ("Estado", json!("en_curso")),
+                                ("Prioridad", json!("alta")),
+                                ("Inicio", json!("2026-10-01")),
+                                ("Entrega", json!("2027-01-31")),
+                                ("Progreso (%)", json!(40)),
+                                ("Tareas", json!(["Maquetar la home", "Revisar textos"])),
+                            ]),
+                            rec(&[
+                                ("Nombre", json!("App de gastos")),
+                                ("Estado", json!("planificado")),
+                                ("Prioridad", json!("media")),
+                                ("Entrega", json!("2027-03-15")),
+                                ("Progreso (%)", json!(0)),
+                                ("Tareas", json!(["Definir modelo de datos"])),
+                            ]),
+                        ],
+                        vec![table_view("Proyectos"), kanban_view("Por estado", "Estado")],
+                    ),
+                    tabla(
+                        "tareas",
+                        "Tareas",
+                        "check-square",
+                        "blue",
+                        vec![
+                            text("Título"),
+                            sel(
+                                "Estado",
+                                vec![
+                                    opt("pendiente", "Pendiente", "gray"),
+                                    opt("hecha", "Hecha", "green"),
+                                ],
+                            ),
+                            text("Responsable"),
+                            kind("Vence", DbFieldKind::Date),
+                        ],
+                        vec![
+                            rec(&[
+                                ("Título", json!("Maquetar la home")),
+                                ("Estado", json!("pendiente")),
+                                ("Responsable", json!("Ana")),
+                                ("Vence", json!("2026-12-20")),
+                            ]),
+                            rec(&[
+                                ("Título", json!("Revisar textos")),
+                                ("Estado", json!("hecha")),
+                                ("Responsable", json!("Luis")),
+                            ]),
+                            rec(&[
+                                ("Título", json!("Definir modelo de datos")),
+                                ("Estado", json!("pendiente")),
+                                ("Responsable", json!("Ana")),
+                            ]),
+                        ],
+                        vec![table_view("Tareas"), kanban_view("Por estado", "Estado")],
+                    ),
                 ],
-                views: vec![table_view("Inventario"), kanban_view("Por estado", "Estado")],
-            },
-            DbTemplate {
-                id: "cursos".into(),
-                name: "Cursos".into(),
-                description: "Formación en curso: plataforma, progreso y fechas.".into(),
-                icon: "graduation-cap".into(),
-                color: "green".into(),
-                fields: vec![
-                    text("Curso"),
-                    text("Plataforma"),
-                    kind("Enlace", DbFieldKind::Url),
-                    sel("Estado", vec![
-                        opt("pendiente", "Pendiente", "gray"), opt("en_curso", "En curso", "blue"),
-                        opt("terminado", "Terminado", "green"),
-                    ]),
-                    kind("Horas totales", DbFieldKind::Integer),
-                    kind("Horas completadas", DbFieldKind::Integer),
-                    formula("Progreso %", "IF({Horas totales} > 0, ROUND({Horas completadas} / {Horas totales} * 100, 0), 0)"),
-                    kind("Fecha de inicio", DbFieldKind::Date),
-                    kind("Valoración", DbFieldKind::Rating),
-                ],
-                sample_records: vec![
-                    rec(&[
-                        ("Curso", json!("Rust for Beginners")), ("Plataforma", json!("Microsoft Learn")),
-                        ("Enlace", json!("https://learn.microsoft.com/training/paths/rust-first-steps/")),
-                        ("Estado", json!("en_curso")), ("Horas totales", json!(6)), ("Horas completadas", json!(3)),
-                        ("Fecha de inicio", json!("2025-04-01")),
-                    ]),
-                    rec(&[
-                        ("Curso", json!("SQL avanzado")), ("Plataforma", json!("Coursera")),
-                        ("Estado", json!("terminado")), ("Horas totales", json!(20)), ("Horas completadas", json!(20)),
-                        ("Valoración", json!(4)),
-                    ]),
-                ],
-                views: vec![table_view("Cursos"), kanban_view("Por estado", "Estado"), calendar_view("Inicios", "Fecha de inicio")],
-            },
-            DbTemplate {
-                id: "coleccion_personal".into(),
-                name: "Colección personal".into(),
-                description: "Coleccionismo: categoría, adquisición, valor estimado y fotos.".into(),
-                icon: "gem".into(),
-                color: "pink".into(),
-                fields: vec![
-                    text("Objeto"),
-                    sel("Categoría", vec![
-                        opt("figuras", "Figuras", "purple"), opt("monedas", "Monedas", "yellow"),
-                        opt("vinilos", "Vinilos", "blue"), opt("cromos", "Cromos", "green"),
-                        opt("otros", "Otros", "gray"),
-                    ]),
-                    long("Descripción"),
-                    kind("Foto", DbFieldKind::Image),
-                    kind("Fecha de adquisición", DbFieldKind::Date),
-                    kind("Precio pagado", DbFieldKind::Decimal),
-                    kind("Valor estimado", DbFieldKind::Decimal),
-                    formula("Revalorización", "ROUND({Valor estimado} - {Precio pagado}, 2)"),
-                    kind("Estado de conservación", DbFieldKind::Rating),
-                ],
-                sample_records: vec![
-                    rec(&[
-                        ("Objeto", json!("Vinilo Kind of Blue (ed. 2010)")), ("Categoría", json!("vinilos")),
-                        ("Descripción", json!("Miles Davis. Reedición 180 g, funda en buen estado.")),
-                        ("Fecha de adquisición", json!("2022-11-20")), ("Precio pagado", json!(24.99)),
-                        ("Valor estimado", json!(35.0)), ("Estado de conservación", json!(4)),
-                    ]),
-                    rec(&[
-                        ("Objeto", json!("2 € conmemorativos Grecia 2004")), ("Categoría", json!("monedas")),
-                        ("Fecha de adquisición", json!("2019-06-01")), ("Precio pagado", json!(8.0)),
-                        ("Valor estimado", json!(12.0)), ("Estado de conservación", json!(5)),
-                    ]),
-                ],
-                views: vec![table_view("Colección"), CreateDbView {
-                    name: "Galería".into(), kind: DbViewKind::Gallery,
-                    config: DbViewConfig { image_field_id: Some("$Foto".into()), ..Default::default() },
-                }],
-            },
-            DbTemplate {
-                id: "aplicaciones".into(),
-                name: "Aplicaciones".into(),
-                description: "Software que usas: plataforma, licencia, coste y renovaciones.".into(),
-                icon: "app-window".into(),
-                color: "blue".into(),
-                fields: vec![
-                    text("Aplicación"),
-                    sel("Plataforma", vec![
-                        opt("escritorio", "Escritorio", "blue"), opt("web", "Web", "purple"),
-                        opt("movil", "Móvil", "green"),
-                    ]),
-                    sel("Licencia", vec![
-                        opt("gratis", "Gratuita", "green"), opt("pago_unico", "Pago único", "blue"),
-                        opt("suscripcion", "Suscripción", "orange"), opt("open_source", "Open source", "gray"),
-                    ]),
-                    kind("Coste anual", DbFieldKind::Decimal),
-                    kind("Renovación", DbFieldKind::Date),
-                    kind("Enlace", DbFieldKind::Url),
-                    kind("Imprescindible", DbFieldKind::Checkbox),
-                    long("Notas"),
-                ],
-                sample_records: vec![
-                    rec(&[
-                        ("Aplicación", json!("Obsidian")), ("Plataforma", json!("escritorio")),
-                        ("Licencia", json!("gratis")), ("Coste anual", json!(0)),
-                        ("Enlace", json!("https://obsidian.md")), ("Imprescindible", json!(true)),
-                    ]),
-                    rec(&[
-                        ("Aplicación", json!("JetBrains All Products")), ("Plataforma", json!("escritorio")),
-                        ("Licencia", json!("suscripcion")), ("Coste anual", json!(289.0)),
-                        ("Renovación", json!("2026-01-15")), ("Imprescindible", json!(true)),
-                    ]),
-                    rec(&[
-                        ("Aplicación", json!("Bitwarden")), ("Plataforma", json!("web")),
-                        ("Licencia", json!("open_source")), ("Coste anual", json!(10.0)),
-                        ("Imprescindible", json!(true)),
-                    ]),
-                ],
-                views: vec![table_view("Aplicaciones"), calendar_view("Renovaciones", "Renovación"), list_view("Lista compacta")],
-            },
-            DbTemplate {
-                id: "seguimiento_proyectos".into(),
-                name: "Seguimiento de proyectos".into(),
-                description: "Proyectos personales con estado, fechas, presupuesto y desviación.".into(),
-                icon: "kanban".into(),
-                color: "orange".into(),
-                fields: vec![
-                    text("Proyecto"),
-                    long("Descripción"),
-                    sel("Estado", vec![
-                        opt("idea", "Idea", "gray"), opt("planificado", "Planificado", "purple"),
-                        opt("en_curso", "En curso", "blue"), opt("bloqueado", "Bloqueado", "red"),
-                        opt("terminado", "Terminado", "green"),
-                    ]),
-                    kind("Prioridad", DbFieldKind::Rating),
-                    kind("Fecha de inicio", DbFieldKind::Date),
-                    kind("Fecha objetivo", DbFieldKind::Date),
-                    kind("Presupuesto", DbFieldKind::Decimal),
-                    kind("Gastado", DbFieldKind::Decimal),
-                    formula("Desviación", "ROUND({Gastado} - {Presupuesto}, 2)"),
-                    formula("Días restantes", "IF({Fecha objetivo} != \"\", DAYS(TODAY(), {Fecha objetivo}), 0)"),
-                ],
-                sample_records: vec![
-                    rec(&[
-                        ("Proyecto", json!("Rediseño del portfolio")),
-                        ("Descripción", json!("Nueva web personal con casos de estudio.")),
-                        ("Estado", json!("en_curso")), ("Prioridad", json!(4)),
-                        ("Fecha de inicio", json!("2025-05-01")), ("Fecha objetivo", json!("2026-03-01")),
-                        ("Presupuesto", json!(200.0)), ("Gastado", json!(59.0)),
-                    ]),
-                    rec(&[
-                        ("Proyecto", json!("Domótica del salón")),
-                        ("Estado", json!("planificado")), ("Prioridad", json!(2)),
-                        ("Presupuesto", json!(350.0)), ("Gastado", json!(0.0)),
-                    ]),
-                    rec(&[
-                        ("Proyecto", json!("Curso de fotografía")),
-                        ("Estado", json!("terminado")), ("Prioridad", json!(3)),
-                        ("Presupuesto", json!(120.0)), ("Gastado", json!(120.0)),
-                    ]),
-                ],
-                views: vec![
-                    table_view("Proyectos"), kanban_view("Tablero", "Estado"),
-                    calendar_view("Fechas objetivo", "Fecha objetivo"),
-                ],
-            },
+            ),
         ]
     }
 }

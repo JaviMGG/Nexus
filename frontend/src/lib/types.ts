@@ -726,9 +726,9 @@ export const PALETTES: PaletteDef[] = [
     preview: ["#16161d", "#1f1f28", "#7e9cd8", "#dcd7ba"],
   },
   {
-    id: "cyberpunk", name: "Cyberpunk", swatch: "#ff2a6d", group: "avanzados",
-    description: "Neón magenta y cian eléctrico sobre negro",
-    preview: ["#0a0a12", "#10101c", "#ff2a6d", "#05d9e8"],
+    id: "cyberpunk", name: "Cyberpunk", swatch: "#ee4f80", group: "avanzados",
+    description: "Neón rosa y cian eléctrico sobre índigo nocturno",
+    preview: ["#0a0912", "#171733", "#ee4f80", "#48d4f7"],
   },
   {
     id: "odysseus", name: "Odysseus", swatch: "#9cdef2", group: "otros",
@@ -749,6 +749,11 @@ export const PALETTES: PaletteDef[] = [
     id: "blackwall", name: "Blackwall", swatch: "#ff0055", group: "otros",
     description: "Cyberpunk 2077: el muro de IA — protocolo SCARLET, escarlata neón y verde terminal",
     preview: ["#101116", "#1d000a", "#ff0055", "#00ffc8"],
+  },
+  {
+    id: "fiera-deidad", name: "Fiera Deidad", swatch: "#3dbfb4", group: "otros",
+    description: "Armadura plateada: turquesa, índigo, oro y rojo de guerra",
+    preview: ["#10141f", "#1c2336", "#3dbfb4", "#d9aa1c"],
   },
 ];
 

@@ -8,6 +8,7 @@ pub mod canvas;
 pub mod capture;
 pub mod chat;
 pub mod dashboard;
+pub mod database_transfer;
 pub mod databases;
 pub mod events;
 pub mod files;
@@ -19,6 +20,7 @@ pub mod projects;
 pub mod settings;
 pub mod tasks;
 pub mod validate;
+pub mod vault;
 
 use nexus_db::Db;
 
@@ -42,6 +44,7 @@ pub struct Services {
     pub meals: meals::MealService,
     pub files: files::FileService,
     pub mail: mail::MailService,
+    pub vault: vault::VaultService,
 }
 
 impl Services {
@@ -66,6 +69,7 @@ impl Services {
             databases: databases::DatabaseService { db: db.clone() },
             meals: meals::MealService { db: db.clone() },
             files: files::FileService::new(db.clone(), data_dir),
+            vault: vault::VaultService::new(db.clone()),
             db,
         }
     }

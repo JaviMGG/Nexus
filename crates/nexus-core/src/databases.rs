@@ -132,8 +132,9 @@ impl DbFieldKind {
 // Entidades
 // ---------------------------------------------------------------------------
 
+/// Base de datos: contenedor de tablas (p. ej. "Cine" con las tablas Actor y Película).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Database {
+pub struct DbBase {
     pub id: Id,
     pub name: String,
     pub description: String,
@@ -144,7 +145,57 @@ pub struct Database {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CreateDbBase {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub icon: String,
+    #[serde(default)]
+    pub color: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UpdateDbBase {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DbBaseSummary {
+    #[serde(flatten)]
+    pub base: DbBase,
+    pub table_count: i64,
+    pub record_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DbBaseDetail {
+    #[serde(flatten)]
+    pub summary: DbBaseSummary,
+    pub tables: Vec<DatabaseSummary>,
+}
+
+/// Tabla con campos, registros y vistas. Pertenece a una base.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Database {
+    pub id: Id,
+    pub base_id: Id,
+    pub name: String,
+    pub description: String,
+    pub icon: String,
+    pub color: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CreateDatabase {
+    /// Base a la que se añade la tabla. Si falta, se crea una base nueva con el mismo nombre.
+    #[serde(default)]
+    pub base_id: Option<Id>,
     pub name: String,
     #[serde(default)]
     pub description: String,
@@ -419,25 +470,59 @@ pub struct ExportResult {
 // Plantillas
 // ---------------------------------------------------------------------------
 
+/// Campo de una estructura reutilizable. Las relaciones apuntan a otra tabla
+/// de la misma estructura por su `key` (no por id).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DbTemplateField {
     pub name: String,
     pub kind: DbFieldKind,
     #[serde(default)]
     pub config: DbFieldConfig,
+    /// Clave de la tabla destino cuando `kind` es relation.
+    #[serde(default)]
+    pub relation_to: Option<String>,
 }
 
+/// Tabla de una estructura reutilizable. En los registros, los valores de
+/// relación son arrays con el título (primer campo) de los registros enlazados.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DbTemplate {
-    pub id: String,
+pub struct DbTemplateTable {
+    pub key: String,
     pub name: String,
+    #[serde(default)]
     pub description: String,
+    #[serde(default = "default_option_icon")]
     pub icon: String,
+    #[serde(default = "default_option_blue")]
     pub color: String,
     pub fields: Vec<DbTemplateField>,
-    /// Registros de ejemplo reales y coherentes (nombre de campo -> valor).
+    #[serde(default)]
     pub sample_records: Vec<serde_json::Map<String, Value>>,
+    #[serde(default)]
     pub views: Vec<CreateDbView>,
+}
+
+fn default_option_icon() -> String {
+    "database".into()
+}
+
+fn default_option_blue() -> String {
+    "blue".into()
+}
+
+/// Estructura de una base completa: plantillas, exportaciones e importaciones.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DbTemplate {
+    #[serde(default)]
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "default_option_icon")]
+    pub icon: String,
+    #[serde(default = "default_option_blue")]
+    pub color: String,
+    pub tables: Vec<DbTemplateTable>,
 }
 
 // ---------------------------------------------------------------------------

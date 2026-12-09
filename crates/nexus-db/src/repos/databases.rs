@@ -5,9 +5,10 @@
 use std::collections::HashMap;
 
 use nexus_core::{
-    now_str, CreateDatabase, CreateDbField, CreateDbView, Database, DatabaseSummary, DbField,
-    DbFieldKind, DbFilter, DbFilterOp, DbRecord, DbSort, DbSortDir, DbView, DbViewConfig,
-    DbViewKind, Id, NexusError, RecordQuery, Result, UpdateDatabase, UpdateDbField, UpdateDbView,
+    now_str, CreateDatabase, CreateDbBase, CreateDbField, CreateDbView, Database, DatabaseSummary,
+    DbBase, DbBaseSummary, DbField, DbFieldKind, DbFilter, DbFilterOp, DbRecord, DbSort, DbSortDir,
+    DbView, DbViewConfig, DbViewKind, Id, NexusError, RecordQuery, Result, UpdateDatabase,
+    UpdateDbBase, UpdateDbField, UpdateDbView,
 };
 use serde_json::Value;
 use sqlx::{QueryBuilder, Row, Sqlite};
@@ -26,9 +27,117 @@ fn parse_json<T: serde::de::DeserializeOwned>(s: &str) -> Result<T> {
 // Databases
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Bases (contenedores de tablas)
+// ---------------------------------------------------------------------------
+
+pub async fn create_base(db: &Db, id: &str, data: &CreateDbBase) -> Result<DbBase> {
+    let now = now_str();
+    sqlx::query(
+        "INSERT INTO db_bases (id, name, description, icon, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(&data.name)
+    .bind(&data.description)
+    .bind(if data.icon.is_empty() { "database" } else { &data.icon })
+    .bind(if data.color.is_empty() { "blue" } else { &data.color })
+    .bind(&now)
+    .bind(&now)
+    .execute(&db.pool)
+    .await
+    .db()?;
+    get_base(db, id).await
+}
+
+pub async fn get_base(db: &Db, id: &str) -> Result<DbBase> {
+    let row = sqlx::query(
+        "SELECT id, name, description, icon, color, created_at, updated_at FROM db_bases WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(&db.pool)
+    .await
+    .db()?;
+    let row = row.ok_or_else(|| NexusError::not_found("base de datos", id))?;
+    base_from_row(&row)
+}
+
+fn base_from_row(r: &sqlx::sqlite::SqliteRow) -> Result<DbBase> {
+    Ok(DbBase {
+        id: r.try_get("id").db()?,
+        name: r.try_get("name").db()?,
+        description: r.try_get("description").db()?,
+        icon: r.try_get("icon").db()?,
+        color: r.try_get("color").db()?,
+        created_at: r.try_get("created_at").db()?,
+        updated_at: r.try_get("updated_at").db()?,
+    })
+}
+
+pub async fn list_bases(db: &Db) -> Result<Vec<DbBaseSummary>> {
+    let rows = sqlx::query(
+        "SELECT b.*,
+                (SELECT COUNT(*) FROM databases t WHERE t.base_id = b.id AND t.deleted_at IS NULL) AS table_count,
+                (SELECT COUNT(*) FROM db_records r JOIN databases t ON t.id = r.database_id
+                  WHERE t.base_id = b.id AND t.deleted_at IS NULL AND r.deleted_at IS NULL) AS record_count
+         FROM db_bases b WHERE b.deleted_at IS NULL ORDER BY b.created_at ASC",
+    )
+    .fetch_all(&db.pool)
+    .await
+    .db()?;
+    rows.iter()
+        .map(|r| {
+            Ok(DbBaseSummary {
+                base: base_from_row(r)?,
+                table_count: r.try_get::<i64, _>("table_count").db()?,
+                record_count: r.try_get::<i64, _>("record_count").db()?,
+            })
+        })
+        .collect()
+}
+
+pub async fn update_base(db: &Db, id: &str, patch: &UpdateDbBase) -> Result<DbBase> {
+    let mut b = get_base(db, id).await?;
+    if let Some(v) = &patch.name {
+        b.name = v.clone();
+    }
+    if let Some(v) = &patch.description {
+        b.description = v.clone();
+    }
+    if let Some(v) = &patch.icon {
+        b.icon = v.clone();
+    }
+    if let Some(v) = &patch.color {
+        b.color = v.clone();
+    }
+    sqlx::query(
+        "UPDATE db_bases SET name = ?, description = ?, icon = ?, color = ?, updated_at = ? WHERE id = ?",
+    )
+    .bind(&b.name)
+    .bind(&b.description)
+    .bind(&b.icon)
+    .bind(&b.color)
+    .bind(now_str())
+    .bind(id)
+    .execute(&db.pool)
+    .await
+    .db()?;
+    get_base(db, id).await
+}
+
+pub async fn soft_delete_base_tx(ex: &mut sqlx::SqliteConnection, id: &str) -> Result<()> {
+    sqlx::query("UPDATE db_bases SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL")
+        .bind(now_str())
+        .bind(id)
+        .execute(&mut *ex)
+        .await
+        .db()?;
+    Ok(())
+}
+
 #[derive(sqlx::FromRow)]
 struct DatabaseRow {
     id: String,
+    base_id: String,
     name: String,
     description: String,
     icon: String,
@@ -41,6 +150,7 @@ impl From<DatabaseRow> for Database {
     fn from(r: DatabaseRow) -> Self {
         Self {
             id: r.id,
+            base_id: r.base_id,
             name: r.name,
             description: r.description,
             icon: r.icon,
@@ -51,12 +161,18 @@ impl From<DatabaseRow> for Database {
     }
 }
 
-pub async fn create_database(db: &Db, id: &str, data: &CreateDatabase) -> Result<Database> {
+pub async fn create_database(
+    db: &Db,
+    id: &str,
+    base_id: &str,
+    data: &CreateDatabase,
+) -> Result<Database> {
     let now = now_str();
     sqlx::query(
-        "INSERT INTO databases (id, name, description, icon, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO databases (id, base_id, name, description, icon, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id)
+    .bind(base_id)
     .bind(&data.name)
     .bind(&data.description)
     .bind(if data.icon.is_empty() { "database" } else { &data.icon })
@@ -80,14 +196,18 @@ pub async fn get_database(db: &Db, id: &str) -> Result<Database> {
         .ok_or_else(|| NexusError::not_found("base de datos", id))
 }
 
-pub async fn list_databases(db: &Db) -> Result<Vec<DatabaseSummary>> {
+pub async fn list_databases(db: &Db, base_id: Option<&str>) -> Result<Vec<DatabaseSummary>> {
     let rows = sqlx::query(
         "SELECT d.*,
                 (SELECT COUNT(*) FROM db_records r WHERE r.database_id = d.id AND r.deleted_at IS NULL) AS record_count,
                 (SELECT COUNT(*) FROM db_fields f WHERE f.database_id = d.id AND f.deleted_at IS NULL) AS field_count,
                 (SELECT COUNT(*) FROM db_views v WHERE v.database_id = d.id) AS view_count
-         FROM databases d WHERE d.deleted_at IS NULL ORDER BY d.created_at ASC",
+         FROM databases d
+         WHERE d.deleted_at IS NULL AND (? IS NULL OR d.base_id = ?)
+         ORDER BY d.created_at ASC",
     )
+    .bind(base_id)
+    .bind(base_id)
     .fetch_all(&db.pool)
     .await
     .db()?;
@@ -99,6 +219,7 @@ pub async fn list_databases(db: &Db) -> Result<Vec<DatabaseSummary>> {
                 view_count: r.try_get::<i64, _>("view_count").db()?,
                 database: Database {
                     id: r.try_get::<String, _>("id").db()?,
+                    base_id: r.try_get::<String, _>("base_id").db()?,
                     name: r.try_get::<String, _>("name").db()?,
                     description: r.try_get::<String, _>("description").db()?,
                     icon: r.try_get::<String, _>("icon").db()?,

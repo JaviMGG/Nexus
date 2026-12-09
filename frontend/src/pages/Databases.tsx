@@ -1,18 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   ArrowLeft,
   Calendar,
-  Copy,
   Database as DatabaseIcon,
   Filter,
   Image as ImageIcon,
   Kanban,
   LayoutList,
-  Loader2,
-  Network,
   List,
   Pencil,
   Plus,
@@ -32,10 +29,9 @@ import { cn, relativeTime } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -46,7 +42,8 @@ import {
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import type {
   DatabaseDetail,
-  DatabaseSummary,
+  DbBaseDetail,
+  DbBaseSummary,
   DbRecord,
   DbTemplate,
   DbView,
@@ -55,10 +52,7 @@ import type {
   RecordPage,
 } from "@/components/databases/types";
 import {
-  DB_COLORS,
-  DB_ICONS,
   DbIcon,
-  VIEW_KIND_LABEL,
   dbColor,
   toastDbError,
   useInvalidateDatabases,
@@ -73,7 +67,9 @@ import {
   ImportDialog,
 } from "@/components/databases/ImportExport";
 import { CalendarView, GalleryView, KanbanView, ListView, TableView } from "@/components/databases/views";
-import { SchemaView } from "@/components/databases/SchemaView";
+import { BaseView } from "@/components/databases/BaseView";
+import { ImportBaseDialog } from "@/components/databases/ImportBaseDialog";
+import { MetaFormDialog } from "@/components/databases/MetaFormDialog";
 
 const VIEW_ICON: Record<DbViewKind, LucideIcon> = {
   table: Table2,
@@ -84,7 +80,8 @@ const VIEW_ICON: Record<DbViewKind, LucideIcon> = {
 };
 
 export function DatabasesPage() {
-  const { id } = useParams<{ id: Id }>();
+  const { id, baseId } = useParams<{ id: Id; baseId: Id }>();
+  if (baseId) return <BaseView baseId={baseId} />;
   return id ? <DatabaseDetailPage id={id} /> : <DatabaseListPage />;
 }
 
@@ -98,25 +95,17 @@ function DatabaseListPage() {
   const [creating, setCreating] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [renameTarget, setRenameTarget] = useState<DatabaseSummary | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<DatabaseSummary | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<DbBaseSummary | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DbBaseSummary | null>(null);
 
   const list = useQuery({
-    queryKey: ["databases", "list"],
-    queryFn: () => invoke<DatabaseSummary[]>("databases.list"),
-  });
-
-  const duplicate = useMutation({
-    mutationFn: (id: string) => invoke<DatabaseDetail>("databases.duplicate", { id }),
-    onSuccess: (d) => {
-      invalidate();
-      toast.success(`Duplicada como «${d.name}»`);
-    },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "No se pudo duplicar"),
+    queryKey: ["databases", "bases", "list"],
+    queryFn: () => invoke<DbBaseSummary[]>("databases.bases.list"),
   });
 
   const remove = useMutation({
-    mutationFn: (id: string) => invoke("databases.delete", { id }),
+    mutationFn: (id: string) => invoke("databases.bases.delete", { id }),
     onSuccess: () => {
       invalidate();
       toast.success("Base de datos eliminada");
@@ -133,18 +122,21 @@ function DatabaseListPage() {
             <DatabaseIcon className="h-5 w-5 text-primary" /> Bases de datos
           </h1>
           <p className="text-xs text-muted-foreground">
-            Organiza cualquier cosa con campos a tu medida: colecciones, inventarios, seguimiento…
+            Una base agrupa tablas relacionadas (p. ej. «Cine» con las tablas Actor y Película). Cada tabla tiene sus campos y registros.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           <Button variant="outline" size="sm" onClick={() => setAiOpen(true)}>
-            <Sparkles className="h-3.5 w-3.5" /> Crear con IA
+            <Sparkles className="h-3.5 w-3.5" /> Crear tabla con IA
           </Button>
           <Button variant="outline" size="sm" onClick={() => setTemplatesOpen(true)}>
             <LayoutList className="h-3.5 w-3.5" /> Plantillas
           </Button>
+          <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+            <Download className="h-3.5 w-3.5" /> Importar base
+          </Button>
           <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus className="h-3.5 w-3.5" /> Nueva base
+            <Plus className="h-3.5 w-3.5" /> Crear base
           </Button>
         </div>
       </div>
@@ -166,7 +158,7 @@ function DatabaseListPage() {
         <EmptyState
           icon={DatabaseIcon}
           title="Todavía no tienes bases de datos"
-          description="Crea una desde cero, parte de una plantilla (videojuegos, libros, inventario…) o deja que la IA proponga la estructura."
+          description="Crea una base, añade tablas (Actor, Película…) y después relaciónalas. También puedes partir de una plantilla o dejar que la IA proponga una tabla."
           action={
             <div className="flex gap-2">
               <Button size="sm" variant="outline" onClick={() => setTemplatesOpen(true)}>Ver plantillas</Button>
@@ -176,27 +168,27 @@ function DatabaseListPage() {
         />
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {(list.data ?? []).map((d) => {
-            const c = dbColor(d.color);
+          {(list.data ?? []).map((b) => {
+            const c = dbColor(b.color);
             return (
               <div
-                key={d.id}
-                onClick={() => navigate(`/databases/${d.id}`)}
+                key={b.id}
+                onClick={() => navigate(`/databases/base/${b.id}`)}
                 className="group flex cursor-pointer flex-col rounded-xl border border-border bg-card p-4 text-left shadow-sm transition-all hover:shadow-md"
               >
                 <div className="flex items-center gap-3">
                   <span className={cn("flex h-10 w-10 items-center justify-center rounded-lg", c.bg)}>
-                    <DbIcon icon={d.icon} className={cn("h-5 w-5", c.text)} />
+                    <DbIcon icon={b.icon} className={cn("h-5 w-5", c.text)} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{d.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">{d.description || "Sin descripción"}</p>
+                    <p className="truncate text-sm font-semibold">{b.name}</p>
+                    <p className="truncate text-xs text-muted-foreground">{b.description || "Sin descripción"}</p>
                   </div>
                 </div>
                 <div className="mt-3 flex items-center gap-3 text-[11px] text-muted-foreground">
-                  <span>{d.record_count} registro(s)</span>
-                  <span>{d.field_count} campo(s)</span>
-                  <span className="ml-auto">{relativeTime(d.updated_at)}</span>
+                  <span>{b.table_count} tabla(s)</span>
+                  <span>{b.record_count} registro(s)</span>
+                  <span className="ml-auto">{relativeTime(b.updated_at)}</span>
                 </div>
                 <div className="mt-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
                   <Button
@@ -205,22 +197,10 @@ function DatabaseListPage() {
                     title="Renombrar"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setRenameTarget(d);
+                      setRenameTarget(b);
                     }}
                   >
                     <Pencil />
-                  </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    title="Duplicar"
-                    disabled={duplicate.isPending}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      duplicate.mutate(d.id);
-                    }}
-                  >
-                    <Copy />
                   </Button>
                   <Button
                     size="icon-sm"
@@ -229,7 +209,7 @@ function DatabaseListPage() {
                     title="Eliminar"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setDeleteTarget(d);
+                      setDeleteTarget(b);
                     }}
                   >
                     <Trash2 />
@@ -242,11 +222,12 @@ function DatabaseListPage() {
       )}
 
       {creating && (
-        <DatabaseFormDialog
+        <MetaFormDialog
+          target="base"
           onClose={() => setCreating(false)}
           onSaved={(newId) => {
             invalidate();
-            navigate(`/databases/${newId}`);
+            navigate(`/databases/base/${newId}`);
           }}
         />
       )}
@@ -262,137 +243,54 @@ function DatabaseListPage() {
       {templatesOpen && (
         <TemplatesDialog
           onClose={() => setTemplatesOpen(false)}
-          onInstalled={(newId) => {
+          onInstalled={(baseId) => {
             invalidate();
-            navigate(`/databases/${newId}`);
+            navigate(`/databases/base/${baseId}`);
+          }}
+        />
+      )}
+      {importOpen && (
+        <ImportBaseDialog
+          onClose={() => setImportOpen(false)}
+          onImported={(baseId) => {
+            invalidate();
+            navigate(`/databases/base/${baseId}`);
           }}
         />
       )}
       {renameTarget && (
-        <DatabaseFormDialog
+        <MetaFormDialog
           key={renameTarget.id}
-          database={renameTarget}
+          target="base"
+          item={renameTarget}
           onClose={() => setRenameTarget(null)}
           onSaved={() => invalidate()}
         />
       )}
-      <Dialog open={deleteTarget != null} onOpenChange={(o) => !o && setDeleteTarget(null)}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Eliminar base de datos</DialogTitle>
-            <DialogDescription>
-              «{deleteTarget?.name}» y todos sus registros se eliminarán. Esta acción no se puede deshacer.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteTarget(null)}>Cancelar</Button>
-            <Button variant="destructive" disabled={remove.isPending} onClick={() => deleteTarget && remove.mutate(deleteTarget.id)}>
-              {remove.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />} Eliminar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {deleteTarget && (
+        <Dialog open onOpenChange={(o) => !o && setDeleteTarget(null)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>¿Eliminar «{deleteTarget.name}»?</DialogTitle>
+            </DialogHeader>
+            <p className="text-xs text-muted-foreground">
+              Se eliminarán sus {deleteTarget.table_count} tabla(s) con todos sus registros. Las referencias desde otras bases se
+              limpiarán automáticamente. Esta acción no se puede deshacer.
+            </p>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setDeleteTarget(null)}>Cancelar</Button>
+              <Button variant="destructive" onClick={() => remove.mutate(deleteTarget.id)} disabled={remove.isPending}>
+                <Trash2 className="h-3.5 w-3.5" /> Eliminar definitivamente
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }
 
-function DatabaseFormDialog({
-  database,
-  onClose,
-  onSaved,
-}: {
-  database?: DatabaseSummary;
-  onClose: () => void;
-  onSaved: (id: Id) => void;
-}) {
-  const [name, setName] = useState(database?.name ?? "");
-  const [description, setDescription] = useState(database?.description ?? "");
-  const [icon, setIcon] = useState(database?.icon ?? "database");
-  const [color, setColor] = useState(database?.color ?? "blue");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const data = { name: name.trim(), description, icon, color };
-      const saved = database
-        ? await invoke<{ id: Id }>("databases.update", { id: database.id, data })
-        : await invoke<{ id: Id }>("databases.create", { data });
-      onSaved(saved.id);
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Error desconocido");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{database ? "Editar base de datos" : "Nueva base de datos"}</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <Label>Nombre</Label>
-            <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="p. ej. Videojuegos" />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Descripción</Label>
-            <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Opcional" />
-          </div>
-          <div className="space-y-1.5">
-            <Label>Icono</Label>
-            <div className="flex flex-wrap gap-1.5">
-              {Object.keys(DB_ICONS).map((k) => (
-                <button
-                  key={k}
-                  onClick={() => setIcon(k)}
-                  className={cn(
-                    "flex h-8 w-8 items-center justify-center rounded-lg border cursor-pointer",
-                    icon === k ? "border-primary bg-primary/15 text-primary" : "border-border text-muted-foreground hover:bg-muted",
-                  )}
-                  title={k}
-                >
-                  <DbIcon icon={k} />
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <Label>Color</Label>
-            <div className="flex gap-1.5">
-              {DB_COLORS.map((c) => (
-                <button
-                  key={c}
-                  onClick={() => setColor(c)}
-                  className={cn(
-                    "h-6 w-6 rounded-full border-2 cursor-pointer",
-                    dbColor(c).dot,
-                    color === c ? "border-foreground" : "border-transparent",
-                  )}
-                  title={c}
-                />
-              ))}
-            </div>
-          </div>
-          {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p>}
-        </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
-          <Button onClick={() => void save()} disabled={busy || !name.trim()}>
-            {busy ? "Guardando…" : database ? "Guardar" : "Crear base"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function TemplatesDialog({ onClose, onInstalled }: { onClose: () => void; onInstalled: (id: Id) => void }) {
+function TemplatesDialog({ onClose, onInstalled }: { onClose: () => void; onInstalled: (baseId: Id) => void }) {
   const [installing, setInstalling] = useState<string | null>(null);
   const templates = useQuery({
     queryKey: ["databases", "templates"],
@@ -403,9 +301,9 @@ function TemplatesDialog({ onClose, onInstalled }: { onClose: () => void; onInst
   const install = async (t: DbTemplate) => {
     setInstalling(t.id);
     try {
-      const detail = await invoke<DatabaseDetail>("databases.install_template", { template_id: t.id });
+      const detail = await invoke<DbBaseDetail>("databases.install_template", { template_id: t.id });
       toast.success(`Base «${t.name}» creada`, {
-        description: `${detail.record_count} registros de ejemplo reales, listos para editar o borrar.`,
+        description: `${detail.record_count} registros de ejemplo en ${detail.tables.length} tablas, listos para editar o borrar.`,
       });
       onInstalled(detail.id);
       onClose();
@@ -446,7 +344,7 @@ function TemplatesDialog({ onClose, onInstalled }: { onClose: () => void; onInst
                   </div>
                   <p className="mt-1.5 text-[11px] text-muted-foreground">{t.description}</p>
                   <p className="mt-1 text-[10px] text-muted-foreground/70">
-                    {t.fields.length} campos · {t.sample_records.length} ejemplos · {t.views.length} vistas
+                    {t.tables.length} tablas · {t.tables.reduce((n, x) => n + x.fields.length, 0)} campos · {t.tables.reduce((n, x) => n + x.sample_records.length, 0)} ejemplos
                   </p>
                 </button>
               );
@@ -492,7 +390,6 @@ function DatabaseDetailPage({ id }: { id: Id }) {
   const [aiSuggestOpen, setAiSuggestOpen] = useState(false);
   const [aiDupOpen, setAiDupOpen] = useState(false);
   const [deleteDbOpen, setDeleteDbOpen] = useState(false);
-  const [schemaMode, setSchemaMode] = useState(false);
 
   const views = detail.data?.views ?? [];
   const fields = detail.data?.fields ?? [];
@@ -502,7 +399,6 @@ function DatabaseDetailPage({ id }: { id: Id }) {
     setActiveViewId(null);
     setTempConfig(null);
     setSearch("");
-    setSchemaMode(false);
   }, [id]);
 
   useEffect(() => {
@@ -647,7 +543,13 @@ function DatabaseDetailPage({ id }: { id: Id }) {
     <div className="mx-auto max-w-[1200px] space-y-4 p-6 animate-fade-in">
       {/* Cabecera */}
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => navigate("/databases")}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 w-8 p-0"
+          title="Volver a la base de datos"
+          onClick={() => navigate(`/databases/base/${db.base_id}`)}
+        >
           <ArrowLeft className="h-4 w-4" />
         </Button>
         <span className={cn("flex h-10 w-10 items-center justify-center rounded-lg", c.bg)}>
@@ -669,13 +571,13 @@ function DatabaseDetailPage({ id }: { id: Id }) {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={() => setEditDbOpen(true)}>
-                <Pencil className="h-3.5 w-3.5" /> Editar base
+                <Pencil className="h-3.5 w-3.5" /> Editar tabla
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setImportOpen(true)}>
-                <Upload className="h-3.5 w-3.5" /> Importar CSV/JSON
+                <Download className="h-3.5 w-3.5" /> Importar CSV/JSON
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => setExportOpen(true)}>
-                <Download className="h-3.5 w-3.5" /> Exportar CSV/JSON
+                <Upload className="h-3.5 w-3.5" /> Exportar CSV/JSON
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => setAiSuggestOpen(true)}>
@@ -686,7 +588,7 @@ function DatabaseDetailPage({ id }: { id: Id }) {
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem className="text-destructive" onClick={() => setDeleteDbOpen(true)}>
-                <Trash2 className="h-3.5 w-3.5" /> Eliminar base
+                <Trash2 className="h-3.5 w-3.5" /> Eliminar tabla
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -754,20 +656,8 @@ function DatabaseDetailPage({ id }: { id: Id }) {
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
-              <div className="mx-0.5 h-5 w-px bg-border" />
-              <button
-                onClick={() => setSchemaMode((v) => !v)}
-                className={cn(
-                  "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-                  schemaMode ? "bg-primary/15 text-primary" : "text-muted-foreground hover:bg-muted",
-                )}
-                title="Ver tablas y relaciones (claves primarias y ajenas)"
-              >
-                <Network className="h-3.5 w-3.5" /> Esquema
-              </button>
             </div>
 
-            {!schemaMode && (
             <>
             <div className="relative min-w-[180px] flex-1">
               <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -799,13 +689,10 @@ function DatabaseDetailPage({ id }: { id: Id }) {
               </Badge>
             )}
             </>
-            )}
           </div>
 
           {/* Renderizador de la vista activa */}
-          {schemaMode ? (
-            <SchemaView databaseId={id} />
-          ) : recordsQuery.isLoading ? (
+          {recordsQuery.isLoading ? (
             <Skeleton className="h-80 w-full rounded-xl" />
           ) : recordsQuery.isError ? (
             <EmptyState
@@ -899,7 +786,7 @@ function DatabaseDetailPage({ id }: { id: Id }) {
         />
       )}
       {editDbOpen && (
-        <DatabaseFormDialog database={db} onClose={() => setEditDbOpen(false)} onSaved={() => invalidate()} />
+        <MetaFormDialog target="table" item={db} onClose={() => setEditDbOpen(false)} onSaved={() => invalidate()} />
       )}
       {importOpen && (
         <ImportDialog databaseId={id} fields={fields} onClose={() => setImportOpen(false)} onImported={refreshRecords} />
@@ -925,11 +812,11 @@ function DatabaseDetailPage({ id }: { id: Id }) {
         <Dialog open onOpenChange={(o) => !o && setDeleteDbOpen(false)}>
           <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle>¿Eliminar «{db.name}»?</DialogTitle>
+              <DialogTitle>¿Eliminar la tabla «{db.name}»?</DialogTitle>
             </DialogHeader>
             <p className="text-xs text-muted-foreground">
-              Se eliminarán sus {db.record_count} registro(s), campos y vistas. Las referencias desde otras bases se
-              limpiarán automáticamente. Esta acción no se puede deshacer.
+              Se eliminarán sus {db.record_count} registro(s), campos y vistas. Las referencias desde otras tablas
+              se limpiarán automáticamente. Esta acción no se puede deshacer.
             </p>
             <DialogFooter>
               <Button variant="ghost" onClick={() => setDeleteDbOpen(false)}>Cancelar</Button>
@@ -938,11 +825,11 @@ function DatabaseDetailPage({ id }: { id: Id }) {
                 onClick={async () => {
                   try {
                     await invoke("databases.delete", { id });
-                    toast.success(`Base «${db.name}» eliminada`);
+                    toast.success(`Tabla «${db.name}» eliminada`);
                     invalidate();
-                    navigate("/databases");
+                    navigate(`/databases/base/${db.base_id}`);
                   } catch (e) {
-                    toastDbError(e, "No se pudo eliminar la base");
+                    toastDbError(e, "No se pudo eliminar la tabla");
                   }
                 }}
               >

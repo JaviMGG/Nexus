@@ -24,6 +24,8 @@ pub enum NexusError {
     LimitExceeded(String),
     #[error("interno: {0}")]
     Internal(String),
+    #[error("bóveda bloqueada: {0}")]
+    VaultLocked(String),
 }
 
 impl NexusError {
@@ -39,6 +41,7 @@ impl NexusError {
             Self::Cancelled => "cancelled",
             Self::LimitExceeded(_) => "limit_exceeded",
             Self::Internal(_) => "internal",
+            Self::VaultLocked(_) => "vault_locked",
         }
     }
 

@@ -42,6 +42,7 @@ impl AgentRegistry {
             "web.search",
             "canvas.list",
             "canvas.get",
+            "databases.bases.list",
             "databases.list",
             "databases.get",
             "databases.records",
@@ -159,7 +160,7 @@ impl AgentRegistry {
                     id: "executor".into(),
                     name: "Ejecutor".into(),
                     description: "Ejecuta cambios concretos: tareas, proyectos, notas, inbox, canvases, bases de datos, comidas y automatizaciones.".into(),
-                    tools: ["tasks.list", "tasks.get", "tasks.create", "tasks.update", "tasks.delete", "projects.create", "projects.update", "projects.list", "projects.get", "notes.create", "notes.update", "notes.list", "notes.get", "notes.delete", "inbox.list", "inbox.process", "dashboard.summary", "events.list", "events.create", "events.update", "events.delete", "canvas.list", "canvas.get", "canvas.create", "canvas.add_card", "canvas.save_document", "databases.list", "databases.get", "databases.records", "databases.records.create", "databases.records.update", "meals.recipes", "meals.recipe_get", "meals.recipe_create", "meals.week", "meals.pantry", "meals.pantry_adjust", "meals.shopping", "meals.shopping_generate", "meals.shopping_add_item", "automations.list", "automations.get", "automations.create", "automations.set_enabled"]
+                    tools: ["tasks.list", "tasks.get", "tasks.create", "tasks.update", "tasks.delete", "projects.create", "projects.update", "projects.list", "projects.get", "notes.create", "notes.update", "notes.list", "notes.get", "notes.delete", "inbox.list", "inbox.process", "dashboard.summary", "events.list", "events.create", "events.update", "events.delete", "canvas.list", "canvas.get", "canvas.create", "canvas.add_card", "canvas.save_document", "databases.bases.list", "databases.bases.create", "databases.tables.create", "databases.fields.create", "databases.list", "databases.get", "databases.records", "databases.records.create", "databases.records.update", "meals.recipes", "meals.recipe_get", "meals.recipe_create", "meals.week", "meals.pantry", "meals.pantry_adjust", "meals.shopping", "meals.shopping_generate", "meals.shopping_add_item", "automations.list", "automations.get", "automations.create", "automations.set_enabled"]
                         .iter().map(|s| s.to_string()).collect(),
                     max_iterations: 8,
                 },
@@ -168,7 +169,7 @@ impl AgentRegistry {
                      Antes de modificar, lee el estado real (get/list) para usar ids correctos; nunca supongas ids.\n\
                      Las eliminaciones son destructivas y pueden pedir confirmación al usuario: explica qué vas a borrar y por qué.\n\
                      Procesa el inbox convirtiéndolo en tareas o notas bien formadas.\n\
-                     En bases de datos personalizadas, consulta databases.get para conocer los ids y tipos de campo antes de crear o actualizar registros.\n\
+                     En bases de datos, la jerarquía es base (databases.bases.list/create) → tablas (databases.tables.create, con base_id) → campos (databases.fields.create) → registros. Consulta databases.get para conocer los ids y tipos de campo antes de crear o actualizar registros.\n\
                      En canvases, lee canvas.get antes de save_document (reemplaza el documento completo); para añadir una tarjeta usa canvas.add_card.\n\
                      Para casos de uso, canvas.create con template \"use_cases\": actores = type \"actor\" (content.text), casos de uso = \"ellipse\" y asociaciones en edges (arrow=false); las relaciones con etiqueta \"<<include>>\", \"<<extends>>\" o \"<<extend>>\" se renderizan automáticamente como flechas discontinuas (arrow=true, style \"dashed\").\n\
                      En comidas, usa ingredientes con cantidades y unidades reales; nunca estimes datos nutricionales.\n\

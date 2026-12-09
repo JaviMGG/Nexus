@@ -48,11 +48,15 @@ funciones manuales siguen disponibles y la app lo indica claramente (modo degrad
   bases de datos y recetas; grupos, capas, alineación, deshacer/rehacer, autoguardado,
   minimapa, 7 plantillas (mind map, flowchart, casos de uso, brainstorming…) y exportación
   PNG/SVG/JSON.
-- **Bases de datos**: constructor tipo Airtable/Notion sin programar — 17 tipos de campo
-  (texto, números, fechas, selects, checkbox, URL/email/teléfono, imagen/archivo, valoración,
-  **relaciones entre bases** y **fórmulas** seguras), 5 vistas guardadas por base
-  (tabla editable, kanban drag&drop, galería, calendario, lista), filtros AND/OR, ordenación,
-  import/export CSV y JSON con mapeo de columnas, y 8 plantillas editables.
+- **Bases de datos**: organiza tu información en **bases → tablas → registros** (p. ej. una base
+  «Cine» con las tablas Actor y Película). Constructor tipo Airtable/Notion sin programar — 17 tipos
+  de campo (texto, números, fechas, selects, checkbox, URL/email/teléfono, imagen/archivo, valoración,
+  **relaciones entre tablas** y **fórmulas** seguras), 5 vistas guardadas por tabla (tabla editable,
+  kanban drag&drop, galería, calendario, lista), filtros AND/OR, ordenación, import/export CSV y JSON
+  con mapeo de columnas, importación de bases completas desde **JSON, SQL (dump) o SQLite**, y 8
+  plantillas multi-tabla con relaciones (p. ej. Cine: Actor y Película enlazadas).
+- **Gestor de contraseñas** (`/vault`): bóveda local protegida por una contraseña maestra, con
+  cifrado autenticado por entrada, generador, medidor de fuerza y bloqueo automático por inactividad.
 - **Comidas (Meal Planner)**: recetario con fotos e ingredientes estructurados, escalado de
   raciones, planificador semanal (7 días × 5 comidas) con drag&drop y menús reutilizables,
   **lista de la compra automática** (consolida ingredientes, suma solo unidades compatibles,
@@ -210,16 +214,17 @@ rápida usa análisis heurístico local. Ningún error por falta de API key.
   **Catppuccin** (pasteles Mocha/Latte), **Gruvbox** (retro cálido), **Everforest** (bosque
   brumoso), **Kanagawa** (ola japonesa) y **Cyberpunk** (magenta/cian eléctrico).
 - **Otros**: **Odysseus** (carbón tecnológico y cian coral), **Expedition 33** (oro cálido y rosa
-  Belle Époque), **Vice City** (rosa neón GTA VI, cian y atardecer ochentero) y **Blackwall**
-  (protocolo SCARLET de Cyberpunk 2077: escarlata #FF0055, verde neón y turquesa sobre negro azulado).
+  Belle Époque), **Vice City** (rosa neón GTA VI, cian y atardecer ochentero), **Blackwall**
+  (protocolo SCARLET de Cyberpunk 2077: escarlata #FF0055, verde neón y turquesa sobre negro azulado) y
+  **Fiera Deidad** (Armadura de acero: azul petróleo, plata y oro de máscara).
 
 Cámbialas desde el selector del sidebar o desde **Ajustes → Apariencia**, donde cada paleta
 incluye una mini-previsualización real de la interfaz. La elección se persiste en el backend y
 se aplica al instante mediante variables CSS.
 
-## Herramientas: Canvas, Bases de datos y Comidas
+## Herramientas: Canvas, Bases de datos, Comidas y Contraseñas
 
-Tres módulos completos del grupo **Herramientas** del sidebar. Todo funciona **sin IA y sin
+Cuatro módulos del grupo **Herramientas** del sidebar. Todo funciona **sin IA y sin
 conexión**; la IA (Qwen u otro proveedor) añade capacidades opcionales que siempre se
 presentan como **propuestas revisables** — nunca modifica nada sin tu confirmación.
 
@@ -236,22 +241,36 @@ presentan como **propuestas revisables** — nunca modifica nada sin tu confirma
   canvas y proponer conexiones (aceptas una a una o todas).
 
 ### Bases de datos (`/databases`)
-- Bases con nombre, icono y color; **17 tipos de campo** con validación específica, incluidos
-  relaciones (1:1, 1:N, N:M con navegación entre registros) y fórmulas seguras (parser propio:
-  aritmética, comparaciones, concatenación, IF/CONCAT/ROUND/ABS/LEN/UPPER/LOWER/TODAY/DAYS y
+- **Tres niveles**: una **base** agrupa **tablas** relacionadas y cada tabla contiene sus campos,
+  registros y vistas. El listado muestra las bases; al abrir una se ven sus tablas y el esquema.
+- Cada base o tabla tiene nombre, icono y color; **17 tipos de campo** con validación específica,
+  incluidos relaciones (1:1, 1:N, N:M con navegación entre registros) y fórmulas seguras (parser
+  propio: aritmética, comparaciones, concatenación, IF/CONCAT/ROUND/ABS/LEN/UPPER/LOWER/TODAY/DAYS y
   referencias `{Campo}`; jamás se evalúa código).
-- **5 vistas** por base con configuración independiente: tabla editable (orden, selección
+- **5 vistas** por tabla con configuración independiente: tabla editable (orden, selección
   múltiple, borrado masivo), kanban con drag&drop, galería con imágenes, calendario por campo
   de fecha y lista compacta. Filtros múltiples AND/OR y ordenación por varios campos.
-- **Vista Esquema**: diagrama entidad-relación de tus bases conectadas — cada tabla con sus
-  campos, clave primaria (PK), claves ajenas (FK) y flechas de relación con cardinalidad
-  (1:1, 1:N, N:M); clic en una tabla para abrir esa base.
-- Import/export **CSV y JSON** con vista previa y mapeo de columnas (máx. 5 MB / 10 000 filas).
-- 8 plantillas editables (videojuegos, películas, libros, hardware, cursos, colección, apps,
-  proyectos) con registros de ejemplo coherentes.
-- IA opcional: crear estructuras desde una descripción, sugerir campos y detectar duplicados
+- **Pestaña Esquema** de cada base: diagrama entidad-relación con una **barra de herramientas**
+  como la del canvas — seleccionar/mover tablas, mover la vista, **insertar tabla** en la base,
+  crear una **relación** entre dos tablas (con cardinalidad 1:1, 1:N o N:M), ajustar a pantalla y
+  reorganizar. Cada tabla muestra sus campos, clave primaria (PK) y claves ajenas (FK); doble clic
+  abre la tabla. Las posiciones se guardan por base en el navegador.
+- Import/export **CSV y JSON** de registros con vista previa y mapeo de columnas (máx. 5 MB / 10 000 filas).
+- **Importar base** (botón en el listado de bases): acepta un `.json` exportado desde NEXUS
+  (`format: "nexus-base"`), un dump `.sql` con `CREATE TABLE` / `INSERT INTO` (las claves ajenas
+  pasan a relaciones) o un archivo `.sqlite`. El SQL nunca se ejecuta: se interpreta con un parser
+  propio. El SQLite se abre en solo lectura desde una copia temporal (máx. 25 MB / 10 000 filas).
+- **Exportar JSON** de una base completa desde su cabecera (estructura, registros y relaciones).
+- 8 plantillas multi-tabla con relaciones (videojuegos, películas, libros, hardware, cursos,
+  colección, apps, proyectos) con registros de ejemplo coherentes; cada plantilla se instala como
+  base con todas sus tablas enlazadas.
+- IA opcional: crear tablas desde una descripción, sugerir campos y detectar duplicados
   (heurística local si no hay proveedor).
-- Borrar campos no destruye datos (soft-delete); borrar registros limpia las relaciones.
+- Borrar una tabla o un campo no destruye datos (soft-delete); borrar registros limpia las
+  relaciones; borrar una base borra sus tablas con la misma limpieza.
+- Los agentes pueden listar y crear bases, crear tablas y campos (`databases.bases.*`,
+  `databases.tables.create`, `databases.fields.create`) y gestionar registros; las altas son
+  mutaciones auditadas y el orquestador solo lee.
 
 ### Comidas (`/meals`)
 - **Recetario**: fotos, ingredientes estructurados (cantidad/unidad/categoría), raciones,
@@ -267,9 +286,27 @@ presentan como **propuestas revisables** — nunca modifica nada sin tu confirma
 - IA opcional: recetas desde ingredientes, propuestas de menú semanal (con tus recetas
   reales), sustituciones y resumen de la semana.
 
-Los tres módulos comparten el sistema de **archivos adjuntos** (bytes en `<data_dir>/files`
+Canvas, Bases y Comidas comparten el sistema de **archivos adjuntos** (bytes en `<data_dir>/files`
 con permisos 0600, metadatos en SQLite, máx. 25 MB) y se referencian entre sí por id sin
 duplicar datos. Sus datos se incluyen en la exportación JSON y en los backups SQLite.
+
+### Gestor de contraseñas (`/vault`)
+- **Primer uso**: defines una contraseña maestra (mínimo 8 caracteres). Sin ella no se puede
+  leer nada; NEXUS no la guarda ni la recupera.
+- **Cifrado**: la clave se deriva de la maestra con **Argon2id** (sal propia de la bóveda) y cada
+  entrada se cifra con **XChaCha20-Poly1305** (nonce aleatorio). En la base de datos solo hay
+  texto cifrado: ni siquiera un volcado SQLite revela contraseñas.
+- **Entradas**: título, usuario, contraseña, URL, notas, etiquetas y favorito; búsqueda y filtro
+  de favoritos. Copiar usuario o contraseña al portapapeles, que se borra automáticamente a los 20 s.
+- **Generador** de contraseñas (longitud configurable, garantiza al menos un carácter de cada clase)
+  y **medidor de fuerza**.
+- **Bloqueo**: manual, o automático tras 15 minutos de inactividad (en servicio y en interfaz).
+  Al restaurar una copia de seguridad la bóveda se bloquea.
+- **Auditoría**: altas, ediciones y borrados quedan en la actividad **sin** valores sensibles y
+  sin deshacer con contraseñas.
+- **Agentes**: ninguna herramienta de agente accede a la bóveda, y las contraseñas no entran en el
+  chat ni en los logs.
+- **Backups**: la copia SQLite incluye la bóveda cifrada. La exportación JSON **no** incluye la bóveda.
 
 ## Automation Center
 
@@ -341,8 +378,9 @@ con `install.sh`).
 ## Tests y verificación
 
 ```bash
-cargo test --workspace          # 156 tests: dominio, persistencia, servicios, IA, herramientas,
-                                # agentes, automatizaciones (43), canvas (13), databases (26), meals (18)
+cargo test --workspace          # todos los tests: dominio, persistencia, servicios, IA, herramientas,
+                                # agentes, automatizaciones (43), canvas (13), databases (30),
+                                # meals (18), vault (7)
 cargo clippy --workspace --all-targets
 cargo fmt --all --check
 cd frontend && npm run build    # typecheck + build de producción
@@ -361,7 +399,7 @@ node scripts/e2e.mjs            # 28 comprobaciones: CRUD, FTS, captura sin IA, 
 - Modo web/headless: `~/.local/share/nexus/nexus.sqlite` (o `NEXUS_DATA_DIR`).
 - Escritorio (Tauri): `~/.local/share/app.nexus.desktop/nexus.sqlite`.
 - Backups: subcarpeta `backups/` (creadas con `VACUUM INTO`, consistentes).
-- Exportación JSON completa desde Ajustes (sin credenciales).
+- Exportación JSON completa desde Ajustes (sin credenciales ni bóveda de contraseñas).
 
 ## Estructura del proyecto
 
@@ -428,9 +466,14 @@ Las migraciones de base de datos se aplican automáticamente al arrancar; tus da
 - **Canvas**: el deshacer/rehacer vive en la sesión del editor (no persiste entre aperturas);
   las referencias a otros módulos cachean el título hasta refrescar; export SVG puede omitir
   imágenes si el navegador bloquea su serialización (avisa).
-- **Bases de datos**: las fórmulas no se pueden usar como filtro de servidor (sí para ordenar);
-  la importación no crea relaciones ni adjuntos desde texto; kanban agrupa por campos de
+- **Bases de datos**: los agentes no pueden borrar bases, tablas ni campos, ni importar CSV/JSON/SQL;
+  las fórmulas no se pueden usar como filtro de servidor (sí para ordenar);
+  la importación SQL/SQLite reconoce tablas, columnas y claves ajenas (pasan a relaciones), pero no
+  tipos ni restricciones ni adjuntos; kanban agrupa por campos de
   selección único; límite de 1000 registros por consulta en las vistas (el backend pagina).
+- **Gestor de contraseñas**: si olvidas la contraseña maestra, la bóveda no se puede recuperar.
+  Aún no hay cambio de contraseña maestra, importación desde otros gestores, exportación cifrada,
+  TOTP ni adjuntos, y la clave no se guarda en el llavero del sistema.
 - **Comidas**: las unidades no se convierten entre sí (g≠kg, ml≠l) por diseño — la compra
   muestra líneas separadas; "¿qué puedo cocinar?" compara con las raciones base de la receta;
   la nutrición es opcional y nunca se estima automáticamente.

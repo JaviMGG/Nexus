@@ -472,7 +472,7 @@ export function AboutPage() {
           <li><b className="text-foreground">Canvas</b>: Ctrl+Z / Ctrl+Y deshacer y rehacer · Ctrl+C/V copiar y pegar · Ctrl+D duplicar ·
             Ctrl+G agrupar (Ctrl+Shift+G desagrupar) · Supr eliminar · doble clic para escribir · Shift+clic o arrastrar para selección múltiple.</li>
           <li><b className="text-foreground">Comidas</b>: arrastra recetas de la tira lateral a cualquier día; el selector de raciones recalcula los ingredientes al momento.</li>
-          <li>El selector de paleta del sidebar cambia el tema al instante (18 paletas × claro/oscuro, incluidas Vice City y Blackwall).</li>
+          <li>El selector de paleta del sidebar cambia el tema al instante (19 paletas × claro/oscuro, incluidas Vice City, Blackwall y Fiera Deidad).</li>
           <li>Las búsquedas de Notas usan el índice de texto completo de SQLite: encuentran palabras dentro de tus notas al momento.</li>
         </ul>
       </Section>
