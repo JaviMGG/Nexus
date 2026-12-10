@@ -1,5 +1,5 @@
 use chrono::{Duration, Utc};
-use nexus_core::{DashboardStats, DashboardSummary, Result, Task, TaskFilter, TaskStatus};
+use nexus_core::{DashboardStats, DashboardSummary, EventFilter, Result, Task, TaskFilter, TaskStatus};
 use nexus_db::{repos, Db};
 
 #[derive(Clone)]
@@ -90,6 +90,29 @@ impl DashboardService {
         .active_with_progress()
         .await?;
 
+        let events_today = repos::events::list(
+            &self.db,
+            &EventFilter {
+                from: Some(today.clone()),
+                to: Some(today.clone()),
+                ..Default::default()
+            },
+        )
+        .await?;
+        let upcoming_events = repos::events::list(
+            &self.db,
+            &EventFilter {
+                from: Some(today.clone()),
+                to: Some(in_7_days.clone()),
+                ..Default::default()
+            },
+        )
+        .await?
+        .into_iter()
+        .filter(|e| e.date > today)
+        .take(8)
+        .collect();
+
         let stats = DashboardStats {
             open_tasks: repos::tasks::count_open(&self.db).await?,
             completed_today: repos::tasks::count_completed_since(&self.db, &start_of_day).await?,
@@ -107,9 +130,11 @@ impl DashboardService {
             user_name: user_name.to_string(),
             today,
             tasks_today,
+            events_today,
             overdue,
             priority_tasks,
             upcoming,
+            upcoming_events,
             active_projects: projects,
             stats,
             recent_activity,

@@ -360,9 +360,11 @@ export interface DashboardSummary {
   user_name: string;
   today: string;
   tasks_today: Task[];
+  events_today: CalendarEvent[];
   overdue: Task[];
   priority_tasks: Task[];
   upcoming: Task[];
+  upcoming_events: CalendarEvent[];
   active_projects: ProjectProgress[];
   stats: DashboardStats;
   recent_activity: ActivityEvent[];

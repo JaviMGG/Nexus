@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { DbBaseDetail } from "./types";
+import type { DatabaseSummary, DbBaseDetail } from "./types";
 import { DbIcon, dbColor, useInvalidateDatabases } from "./shared";
 import { MetaFormDialog } from "./MetaFormDialog";
 import { SchemaView } from "./SchemaView";
@@ -25,6 +25,7 @@ export function BaseView({ baseId }: { baseId: Id }) {
   const [creatingTable, setCreatingTable] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteTableTarget, setDeleteTableTarget] = useState<DatabaseSummary | null>(null);
 
   const detail = useQuery({
     queryKey: ["databases", "bases", "detail", baseId],
@@ -55,6 +56,16 @@ export function BaseView({ baseId }: { baseId: Id }) {
       navigate("/databases");
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "No se pudo eliminar la base"),
+  });
+
+  const removeTable = useMutation({
+    mutationFn: (id: string) => invoke("databases.delete", { id }),
+    onSuccess: (_v, id) => {
+      invalidate();
+      toast.success("Tabla eliminada");
+      if (deleteTableTarget?.id === id) setDeleteTableTarget(null);
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.message : "No se pudo eliminar la tabla"),
   });
 
   if (detail.isLoading) {
@@ -143,7 +154,7 @@ export function BaseView({ baseId }: { baseId: Id }) {
                   <div
                     key={t.id}
                     onClick={() => navigate(`/databases/${t.id}`)}
-                    className="flex cursor-pointer flex-col rounded-xl border border-border bg-card p-4 shadow-sm transition-all hover:shadow-md"
+                    className="group flex cursor-pointer flex-col rounded-xl border border-border bg-card p-4 shadow-sm transition-all hover:shadow-md"
                   >
                     <div className="flex items-center gap-3">
                       <span className={cn("flex h-9 w-9 items-center justify-center rounded-lg", tc.bg)}>
@@ -158,6 +169,20 @@ export function BaseView({ baseId }: { baseId: Id }) {
                       <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">{t.record_count} registro(s)</Badge>
                       <span>{t.field_count} campo(s)</span>
                       <span className="ml-auto">{relativeTime(t.updated_at)}</span>
+                    </div>
+                    <div className="mt-2 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        className="text-destructive"
+                        title="Eliminar tabla"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteTableTarget(t);
+                        }}
+                      >
+                        <Trash2 />
+                      </Button>
                     </div>
                   </div>
                 );
@@ -209,6 +234,27 @@ export function BaseView({ baseId }: { baseId: Id }) {
           </DialogContent>
         </Dialog>
       )}
+
+      <Dialog open={deleteTableTarget != null} onOpenChange={(o) => !o && setDeleteTableTarget(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>¿Eliminar la tabla «{deleteTableTarget?.name}»?</DialogTitle>
+            <DialogDescription>
+              Se eliminarán sus {deleteTableTarget?.record_count ?? 0} registro(s), campos y vistas. Las referencias desde otras tablas se limpiarán automáticamente. Esta acción no se puede deshacer.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setDeleteTableTarget(null)}>Cancelar</Button>
+            <Button
+              variant="destructive"
+              disabled={removeTable.isPending}
+              onClick={() => deleteTableTarget && removeTable.mutate(deleteTableTarget.id)}
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Eliminar definitivamente
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

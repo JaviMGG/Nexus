@@ -1750,9 +1750,7 @@ impl DatabaseService {
             "json" => {
                 let v: Value = serde_json::from_str(content)
                     .map_err(|e| NexusError::validation(format!("JSON inválido: {e}")))?;
-                let arr = v.as_array().ok_or_else(|| {
-                    NexusError::validation("el JSON debe ser un array de objetos")
-                })?;
+                let arr = json_rows_array(&v)?;
                 if arr.len() > MAX_IMPORT_ROWS {
                     return Err(NexusError::LimitExceeded(format!(
                         "máximo {MAX_IMPORT_ROWS} filas por importación"
@@ -1964,8 +1962,8 @@ impl DatabaseService {
             _ => {
                 let v: Value = serde_json::from_str(content)
                     .map_err(|e| NexusError::validation(format!("JSON inválido: {e}")))?;
-                Ok(v.as_array()
-                    .unwrap_or(&Vec::new())
+                let arr = json_rows_array(&v)?;
+                Ok(arr
                     .iter()
                     .map(|item| {
                         columns
@@ -2328,8 +2326,27 @@ fn extract_refs(expr: &str) -> Vec<String> {
     out
 }
 
+fn json_rows_array(v: &Value) -> Result<&Vec<Value>> {
+    match v {
+        Value::Array(arr) => Ok(arr),
+        Value::Object(map) => map
+            .values()
+            .find(|value| matches!(value, Value::Array(arr) if arr.iter().all(Value::is_object)))
+            .and_then(Value::as_array)
+            .ok_or_else(|| {
+                NexusError::validation(
+                    "el JSON debe ser un array de objetos o un objeto que contenga un array de objetos",
+                )
+            }),
+        _ => Err(NexusError::validation(
+            "el JSON debe ser un array de objetos o un objeto que contenga un array de objetos",
+        )),
+    }
+}
+
 /// Orden de aparición de las claves de los objetos de nivel superior de un
 /// array JSON (best-effort; el contenido ya fue validado con serde_json).
+/// Soporta tanto `[ { ... } ]` como `{ "clave": [ { ... } ] }`.
 fn json_object_key_order(content: &str) -> Vec<Vec<String>> {
     let mut out = Vec::new();
     let mut depth = 0i64;
@@ -2339,6 +2356,9 @@ fn json_object_key_order(content: &str) -> Vec<Vec<String>> {
     let mut string_is_key = false;
     let mut keys: Vec<String> = Vec::new();
     let mut expect_key = false;
+    // Profundidad del objeto-fila dentro del array de filas (2 para root array, 3 para objeto->array).
+    let mut row_obj_depth: Option<i64> = None;
+    let mut stack: Vec<char> = Vec::new();
     for c in content.chars() {
         if in_string {
             if escaped {
@@ -2360,26 +2380,38 @@ fn json_object_key_order(content: &str) -> Vec<Vec<String>> {
         match c {
             '"' => {
                 in_string = true;
-                string_is_key = depth == 2 && expect_key;
+                string_is_key = row_obj_depth == Some(depth) && expect_key;
                 current.clear();
             }
             '{' => {
+                let parent_is_array = stack.last() == Some(&'[');
+                stack.push('{');
                 depth += 1;
-                if depth == 2 {
+                if row_obj_depth.is_none() && parent_is_array {
+                    row_obj_depth = Some(depth);
+                }
+                if row_obj_depth == Some(depth) {
                     keys = Vec::new();
                     expect_key = true;
                 }
             }
             '}' => {
-                if depth == 2 {
+                if row_obj_depth == Some(depth) {
                     out.push(std::mem::take(&mut keys));
                 }
+                stack.pop();
                 depth -= 1;
             }
-            '[' => depth += 1,
-            ']' => depth -= 1,
-            ',' if depth == 2 => expect_key = true,
-            ':' if depth == 2 => expect_key = false,
+            '[' => {
+                stack.push('[');
+                depth += 1;
+            }
+            ']' => {
+                stack.pop();
+                depth -= 1;
+            }
+            ',' if row_obj_depth == Some(depth) => expect_key = true,
+            ':' if row_obj_depth == Some(depth) => expect_key = false,
             _ => {}
         }
     }

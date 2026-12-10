@@ -14,7 +14,7 @@ use nexus_core::{
     DbTemplateField, DbTemplateTable, DbViewKind, NexusError, Result, UpdateDbRecord, UpdateDbView,
 };
 use nexus_db::repos;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use sqlx::{Connection, Row, TypeInfo, ValueRef};
 
 use crate::databases::{remap_view_config, DatabaseService, MAX_IMPORT_ROWS};
@@ -470,8 +470,236 @@ pub fn parse_json_structure(content: &str) -> Result<DbTemplate> {
             ));
         }
     }
+    if v.get("tables").is_some() {
+        return serde_json::from_value::<DbTemplate>(v)
+            .map_err(|e| NexusError::validation(format!("estructura de base no válida: {e}")));
+    }
+    // JSON genérico: array de objetos u objeto con arrays de objetos -> inferir base.
+    if let Some(t) = infer_template_from_json(&v)? {
+        return Ok(t);
+    }
     serde_json::from_value::<DbTemplate>(v)
         .map_err(|e| NexusError::validation(format!("estructura de base no válida: {e}")))
+}
+
+fn infer_template_from_json(v: &Value) -> Result<Option<DbTemplate>> {
+    let mut tables: Vec<DbTemplateTable> = Vec::new();
+    match v {
+        Value::Array(arr) if !arr.is_empty() && arr.iter().all(Value::is_object) => {
+            tables.push(infer_table("datos", "Datos importados", arr)?);
+        }
+        Value::Object(map) => {
+            for (key, value) in map {
+                let Value::Array(arr) = value else { continue };
+                if arr.is_empty() || !arr.iter().all(Value::is_object) {
+                    continue;
+                }
+                let name = humanize_key(key);
+                tables.push(infer_table(key, &name, arr)?);
+            }
+        }
+        _ => {}
+    }
+    if tables.is_empty() {
+        return Ok(None);
+    }
+    if tables.len() > MAX_TABLES {
+        return Err(NexusError::LimitExceeded(format!(
+            "máximo {MAX_TABLES} tablas por base"
+        )));
+    }
+    Ok(Some(DbTemplate {
+        id: String::new(),
+        name: "Base importada".into(),
+        description: "Importada desde un JSON externo.".into(),
+        icon: "database".into(),
+        color: "blue".into(),
+        tables,
+    }))
+}
+
+fn humanize_key(key: &str) -> String {
+    let s = key.replace(['_', '-'], " ").trim().to_string();
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+        None => "Tabla".into(),
+    }
+}
+
+fn infer_table(key: &str, name: &str, rows: &[Value]) -> Result<DbTemplateTable> {
+    if rows.len() > MAX_IMPORT_ROWS {
+        return Err(NexusError::LimitExceeded(format!(
+            "«{name}»: máximo {MAX_IMPORT_ROWS} registros"
+        )));
+    }
+    let mut columns: Vec<String> = Vec::new();
+    for row in rows {
+        let Some(obj) = row.as_object() else { continue };
+        for k in obj.keys() {
+            if !columns.contains(k) {
+                columns.push(k.clone());
+            }
+        }
+    }
+    if columns.is_empty() {
+        return Err(NexusError::validation(format!(
+            "la tabla «{name}» no tiene columnas"
+        )));
+    }
+    if columns.len() > MAX_FIELDS_PER_TABLE {
+        return Err(NexusError::LimitExceeded(format!(
+            "«{name}»: máximo {MAX_FIELDS_PER_TABLE} campos"
+        )));
+    }
+    let fields = columns
+        .iter()
+        .map(|col| DbTemplateField {
+            name: col.clone(),
+            kind: infer_kind(col, rows),
+            config: Default::default(),
+            relation_to: None,
+        })
+        .collect::<Vec<_>>();
+
+    let mut sample_records = Vec::new();
+    for row in rows {
+        let Some(obj) = row.as_object() else { continue };
+        let mut rec = Map::new();
+        for (col, field) in columns.iter().zip(fields.iter()) {
+            let Some(v) = obj.get(col) else { continue };
+            if v.is_null() {
+                continue;
+            }
+            let coerced = coerce_inferred_value(field.kind, v);
+            if !coerced.is_null() {
+                rec.insert(col.clone(), coerced);
+            }
+        }
+        sample_records.push(rec);
+    }
+
+    Ok(DbTemplateTable {
+        key: slug(key),
+        name: name.to_string(),
+        description: String::new(),
+        icon: "database".into(),
+        color: "blue".into(),
+        fields,
+        sample_records,
+        views: Vec::new(),
+    })
+}
+
+fn infer_kind(col: &str, rows: &[Value]) -> DbFieldKind {
+    let mut saw = false;
+    let mut all_bool = true;
+    let mut all_int = true;
+    let mut all_num = true;
+    let mut all_date = true;
+    let mut all_datetime = true;
+    let mut all_email = true;
+    let mut all_url = true;
+    let mut any_long = false;
+    let col_lower = col.to_ascii_lowercase();
+
+    for row in rows.iter().take(200) {
+        let Some(v) = row.as_object().and_then(|o| o.get(col)) else { continue };
+        if v.is_null() { continue; }
+        saw = true;
+        match v {
+            Value::Bool(_) => {
+                all_int = false; all_num = false; all_date = false; all_datetime = false;
+                all_email = false; all_url = false;
+            }
+            Value::Number(n) => {
+                all_bool = false; all_date = false; all_datetime = false; all_email = false; all_url = false;
+                if !(n.is_i64() || n.is_u64() || n.as_f64().map(|f| f.fract() == 0.0).unwrap_or(false)) {
+                    all_int = false;
+                }
+            }
+            Value::String(s) => {
+                all_bool = false;
+                let st = s.trim();
+                if st.is_empty() { continue; }
+                if st.len() > 280 || st.contains('\n') { any_long = true; }
+                let is_dt = chrono::NaiveDateTime::parse_from_str(st, "%Y-%m-%dT%H:%M:%S").is_ok()
+                    || chrono::NaiveDateTime::parse_from_str(st, "%Y-%m-%d %H:%M:%S").is_ok()
+                    || chrono::DateTime::parse_from_rfc3339(st).is_ok();
+                let is_d = chrono::NaiveDate::parse_from_str(st, "%Y-%m-%d").is_ok();
+                if !is_dt { all_datetime = false; }
+                if !(is_d && !is_dt) { all_date = false; }
+                let looks_email = st.contains('@') && st.contains('.') && !st.contains(' ');
+                let looks_url = st.starts_with("http://") || st.starts_with("https://");
+                if !looks_email { all_email = false; }
+                if !looks_url { all_url = false; }
+                if st.parse::<i64>().is_ok() {
+                    // numeric string
+                } else if st.parse::<f64>().is_ok() {
+                    all_int = false;
+                } else {
+                    all_int = false; all_num = false;
+                }
+            }
+            _ => {
+                all_bool = false; all_int = false; all_num = false; all_date = false;
+                all_datetime = false; all_email = false; all_url = false; any_long = true;
+            }
+        }
+    }
+    if !saw { return DbFieldKind::Text; }
+    if all_bool { return DbFieldKind::Checkbox; }
+    if all_int && all_num {
+        if matches!(col_lower.as_str(), "rating" | "puntuacion" | "puntuación" | "stars" | "estrellas") {
+            return DbFieldKind::Rating;
+        }
+        return DbFieldKind::Integer;
+    }
+    if all_num { return DbFieldKind::Decimal; }
+    if all_datetime { return DbFieldKind::Datetime; }
+    if all_date { return DbFieldKind::Date; }
+    if all_email { return DbFieldKind::Email; }
+    if all_url { return DbFieldKind::Url; }
+    if any_long { return DbFieldKind::LongText; }
+    if matches!(col_lower.as_str(), "telefono" | "teléfono" | "phone" | "tel" | "movil" | "móvil") {
+        return DbFieldKind::Phone;
+    }
+    DbFieldKind::Text
+}
+
+fn coerce_inferred_value(kind: DbFieldKind, v: &Value) -> Value {
+    match kind {
+        DbFieldKind::Checkbox => match v {
+            Value::Bool(b) => json!(*b),
+            Value::String(s) => json!(matches!(s.trim().to_lowercase().as_str(), "true"|"1"|"sí"|"si"|"yes"|"x")),
+            Value::Number(n) => json!(n.as_i64().unwrap_or(0) != 0),
+            _ => Value::Null,
+        },
+        DbFieldKind::Integer => match v {
+            Value::Number(n) => n.as_i64().map(|i| json!(i)).unwrap_or_else(|| json!(n.as_f64().unwrap_or(0.0) as i64)),
+            Value::String(s) => s.trim().parse::<i64>().map(|i| json!(i)).unwrap_or(Value::Null),
+            _ => Value::Null,
+        },
+        DbFieldKind::Decimal | DbFieldKind::Rating => match v {
+            Value::Number(n) => json!(n.as_f64().unwrap_or(0.0)),
+            Value::String(s) => s.trim().parse::<f64>().map(|n| json!(n)).unwrap_or(Value::Null),
+            _ => Value::Null,
+        },
+        DbFieldKind::Date | DbFieldKind::Datetime | DbFieldKind::Email | DbFieldKind::Url | DbFieldKind::Phone | DbFieldKind::Text => match v {
+            Value::String(s) => json!(s),
+            Value::Number(n) => json!(n.to_string()),
+            Value::Bool(b) => json!(b.to_string()),
+            other => json!(other.to_string()),
+        },
+        DbFieldKind::LongText => match v {
+            Value::String(s) => json!(s),
+            other => json!(serde_json::to_string(other).unwrap_or_else(|_| other.to_string())),
+        },
+        _ => match v {
+            Value::String(s) => json!(s),
+            other => json!(other.to_string()),
+        },
+    }
 }
 
 // ---------------------------------------------------------------------------

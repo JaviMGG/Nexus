@@ -136,11 +136,25 @@ export function Dashboard() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            <SectionCard title="Hoy" icon={CircleDot} count={d.tasks_today.length}>
-              {d.tasks_today.length === 0 ? (
+            <SectionCard title="Hoy" icon={CircleDot} count={d.tasks_today.length + d.events_today.length}>
+              {d.tasks_today.length === 0 && d.events_today.length === 0 ? (
                 <SectionEmpty text="Nada para hoy. Disfruta el margen." />
               ) : (
                 <div className="space-y-0.5">
+                  {d.events_today.map((e) => (
+                    <button
+                      key={`ev-${e.id}`}
+                      type="button"
+                      onClick={() => navigate("/calendar")}
+                      className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent/60 cursor-pointer"
+                    >
+                      <span className="mt-0.5 size-1.5 shrink-0 rounded-full bg-primary" />
+                      <span className="min-w-0 flex-1 truncate text-sm">{e.title}</span>
+                      <span className="shrink-0 text-[11px] text-muted-foreground">
+                        {e.all_day ? "Todo el día" : e.start_time ?? ""}
+                      </span>
+                    </button>
+                  ))}
                   {d.tasks_today.map((t) => (
                     <DashboardTask key={t.id} task={t} onToggle={() => toggle(t)} />
                   ))}
@@ -186,11 +200,26 @@ export function Dashboard() {
               )}
             </SectionCard>
 
-            <SectionCard title="Próximas fechas" icon={Calendar} count={d.upcoming.length}>
-              {d.upcoming.length === 0 ? (
-                <SectionEmpty text="No hay vencimientos próximos." />
+            <SectionCard title="Próximas fechas" icon={Calendar} count={d.upcoming.length + d.upcoming_events.length}>
+              {d.upcoming.length === 0 && d.upcoming_events.length === 0 ? (
+                <SectionEmpty text="No hay vencimientos ni eventos próximos." />
               ) : (
                 <div className="space-y-0.5">
+                  {d.upcoming_events.map((e) => (
+                    <button
+                      key={`ev-${e.id}`}
+                      type="button"
+                      onClick={() => navigate("/calendar")}
+                      className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent/60 cursor-pointer"
+                    >
+                      <span className="mt-0.5 size-1.5 shrink-0 rounded-full bg-primary" />
+                      <span className="min-w-0 flex-1 truncate text-sm">{e.title}</span>
+                      <span className="shrink-0 text-[11px] text-muted-foreground">
+                        {formatDate(e.date)}
+                        {!e.all_day && e.start_time ? ` · ${e.start_time}` : ""}
+                      </span>
+                    </button>
+                  ))}
                   {d.upcoming.map((t) => (
                     <DashboardTask
                       key={t.id}

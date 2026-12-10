@@ -11,6 +11,7 @@ import {
   Database,
   HelpCircle,
   Info,
+  KeyRound,
   Keyboard,
   Mail,
   PenTool,
@@ -33,7 +34,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 
-const APP_VERSION = "0.1.5";
+const APP_VERSION = "0.1.6";
 
 // ---------------------------------------------------------------------------
 // Piezas reutilizables
@@ -185,8 +186,8 @@ function Diagnostics() {
           />
           <Row
             ok
-            label="Herramientas (Canvas · Bases de datos · Comidas)"
-            detail="Disponibles y 100% locales: no dependen de Internet ni de la IA. Sus datos e imágenes se guardan en este equipo y se incluyen en las copias de seguridad."
+            label="Herramientas (Canvas · Bases de datos · Comidas · Contraseñas)"
+            detail="Disponibles y 100% locales: no dependen de Internet ni de la IA. Sus datos e imágenes se guardan en este equipo y se incluyen en las copias de seguridad (la bóveda de contraseñas va cifrada; la exportación JSON no la incluye)."
           />
         </ul>
       )}
@@ -232,13 +233,30 @@ export function AboutPage() {
           NEXUS es tu <b className="text-foreground">segundo cerebro</b>: reúne tareas, proyectos, calendario y notas
           en un solo sitio, añade herramientas potentes — <b className="text-foreground">Canvas</b> (pizarra infinita),{" "}
           <b className="text-foreground">Bases de datos</b> personalizadas, <b className="text-foreground">Comidas</b>{" "}
-          (recetas, menús y compra) y <b className="text-foreground">Correo</b> (IMAP/SMTP) — y puede trabajar por ti
+          (recetas, menús y compra), <b className="text-foreground">Correo</b> (IMAP/SMTP) y un{" "}
+          <b className="text-foreground">Gestor de contraseñas</b> (bóveda cifrada) — y puede trabajar por ti
           gracias a agentes de IA y al <b className="text-foreground">Centro de Automatizaciones</b>: varios
           disparadores, nodos visuales y reglas que respetan tus permisos.
           Todo vive en <b className="text-foreground">tu equipo</b>: no hay servidores de NEXUS ni cuentas que crear,
           y tus datos no salen del ordenador salvo cuando tú conectas un proveedor de IA o una cuenta de correo.
           La IA es opcional: sin ella, NEXUS sigue funcionando al 100% en modo manual.
         </p>
+        <div className="mt-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm leading-relaxed text-muted-foreground">
+          <p>
+            <b className="text-foreground">Actualización reciente · Bases de datos y contraseñas:</b> las bases de
+            datos ahora se organizan por <b className="text-foreground">bases</b> que agrupan tablas relacionadas,
+            con vista <b className="text-foreground">Esquema</b> para ver y conectar tablas (PK/FK) e
+            importación/exportación de una base completa desde JSON, SQL (dump) o SQLite (los SQL se interpretan, nunca
+            se ejecutan; los SQLite se abren en solo lectura). Además, NEXUS incorpora el{" "}
+            <Link to="/vault" className="text-primary underline-offset-2 hover:underline font-medium text-foreground">
+              Gestor de contraseñas
+            </Link>{" "}
+            (bóveda local): acceso con contraseña maestra, cifrado en tu equipo (Argon2id + XChaCha20-Poly1305),
+            generador, bloqueo automático por inactividad y auditoría sin exponer secretos. Las contraseñas no se
+            envían a la IA ni a servidores externos. <span className="text-xs">(La vista Esquema de bases de datos
+            sigue recibiendo ajustes menores.)</span>
+          </p>
+        </div>
       </header>
 
       <Section icon={Sparkles} title="Qué puedes hacer" id="funciones">
@@ -281,9 +299,10 @@ export function AboutPage() {
             deshacer/rehacer, autoguardado, 7 plantillas (incluye casos de uso) y exportación PNG/SVG/JSON.
           </Feature>
           <Feature icon={Table2} title="Bases de datos" to="/databases">
-            Crea tus propias bases tipo Airtable sin programar: 17 tipos de campo, relaciones, fórmulas seguras,
-            5 vistas (tabla, kanban, galería, calendario, lista), vista <b>Esquema</b> con tablas y relaciones,
-            filtros y import/export CSV/JSON. 8 plantillas.
+            Crea tus propias bases tipo Airtable sin programar: bases que agrupan tablas relacionadas, 17 tipos de
+            campo, relaciones, fórmulas seguras, 5 vistas (tabla, kanban, galería, calendario, lista), vista{" "}
+            <b>Esquema</b> con tablas y relaciones, e import/export CSV/JSON y de bases completas (JSON, SQL o SQLite).
+            8 plantillas.
           </Feature>
           <Feature icon={CookingPot} title="Comidas" to="/meals">
             Recetario con fotos y raciones ajustables, menú semanal con drag&drop, lista de la compra automática
