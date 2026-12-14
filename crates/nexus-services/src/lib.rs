@@ -13,6 +13,7 @@ pub mod databases;
 pub mod events;
 pub mod files;
 pub mod inbox;
+pub mod social;
 pub mod mail;
 pub mod meals;
 pub mod notes;
@@ -45,6 +46,7 @@ pub struct Services {
     pub files: files::FileService,
     pub mail: mail::MailService,
     pub vault: vault::VaultService,
+    pub social: social::SocialService,
 }
 
 impl Services {
@@ -53,6 +55,8 @@ impl Services {
     }
 
     pub fn with_data_dir(db: Db, data_dir: &std::path::Path) -> Self {
+        let vault = vault::VaultService::new(db.clone());
+        let files = files::FileService::new(db.clone(), data_dir);
         Self {
             mail: mail::MailService::new(db.clone()),
             tasks: tasks::TaskService { db: db.clone() },
@@ -68,8 +72,9 @@ impl Services {
             canvas: canvas::CanvasService { db: db.clone() },
             databases: databases::DatabaseService { db: db.clone() },
             meals: meals::MealService { db: db.clone() },
-            files: files::FileService::new(db.clone(), data_dir),
-            vault: vault::VaultService::new(db.clone()),
+            social: social::SocialService::new(db.clone(), files.clone()),
+            files,
+            vault,
             db,
         }
     }

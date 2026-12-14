@@ -20,6 +20,7 @@ const TITLES: Record<string, string> = {
   "/databases": "Bases de datos",
   "/meals": "Comidas",
   "/vault": "Contraseñas",
+  "/social": "Social",
 };
 
 export function Topbar() {

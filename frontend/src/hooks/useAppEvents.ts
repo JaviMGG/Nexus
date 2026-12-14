@@ -22,6 +22,7 @@ const ENTITY_KEYS: Record<string, string[]> = {
   meal: ["meals"],
   vault: ["vault"],
   file: ["files"],
+  social: ["social"],
 };
 
 export function useAppEvents() {

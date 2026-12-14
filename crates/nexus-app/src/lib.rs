@@ -9,6 +9,8 @@ pub mod dispatch;
 pub mod dispatch_canvas;
 pub mod dispatch_databases;
 pub mod dispatch_meals;
+pub mod dispatch_social;
 pub mod dispatch_vault;
+pub mod social_worker;
 
 pub use context::AppContext;

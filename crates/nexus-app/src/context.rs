@@ -88,6 +88,7 @@ impl AppContext {
                 }
             }
         });
+        crate::social_worker::spawn(ctx.clone());
         Ok(ctx)
     }
 

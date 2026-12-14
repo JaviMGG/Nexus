@@ -1,0 +1,10 @@
+[package]
+name = "nexus-transport"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+iroh = "1.7"
+tokio.workspace = true
+async-trait.workspace = true
+thiserror.workspace = true

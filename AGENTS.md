@@ -45,6 +45,8 @@ cd frontend && npm run dev             # Vite dev server
 │   ├── ARCHITECTURE.md        # arquitectura, capas, multiagente, automatizaciones
 │   └── CANVAS.md              # módulo Canvas: modelo, tipos, plantillas, actores
 ├── crates/
+│   ├── nexus-e2ee/            # cripto del módulo Social (vodozemac: Olm/Megolm, seal/open); sin IO
+│   ├── nexus-transport/       # trait Transport + IrohTransport + MemoryNetwork (módulo Social)
 │   ├── nexus-core/            # dominio puro: entidades, DTOs, errores, eventos
 │   │   └── src/{types,canvas,databases,meals,automation,error,lib}.rs
 │   ├── nexus-db/              # SQLite/SQLx: repos y migraciones
@@ -162,6 +164,13 @@ delegar el formato en la etiqueta sin fijar `arrow`/`style` manualmente.
 
 La figura de **actor** (`type: "actor"`) se dibuja con SVG en `CanvasNode.tsx`; su nombre se
 edita con doble clic y se guarda en `content.text`.
+
+## Módulo Social (resumen)
+
+Detalle en [`docs/SOCIAL.md`](docs/SOCIAL.md). Cripto en `nexus-e2ee`, transporte en `nexus-transport`,
+servicio en `nexus-services/src/social.rs`, comandos `social.*` en `nexus-app/src/dispatch_social.rs`.
+Sin herramientas de agente (igual que la bóveda). Tiene contraseña propia, independiente de la bóveda;
+las claves se guardan cifradas con ella. No uses `unwrap` sobre datos recibidos de otros nodos.
 
 ## Agentes y herramientas
 

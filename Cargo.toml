@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/nexus-core", "crates/nexus-db", "crates/nexus-services", "crates/nexus-ai", "crates/nexus-tools", "crates/nexus-agents", "crates/nexus-automation", "crates/nexus-app", "crates/nexus-api", "crates/nexus-desktop"]
+members = ["crates/nexus-core", "crates/nexus-db", "crates/nexus-services", "crates/nexus-ai", "crates/nexus-tools", "crates/nexus-agents", "crates/nexus-automation", "crates/nexus-app", "crates/nexus-api", "crates/nexus-desktop", "crates/nexus-e2ee", "crates/nexus-transport"]
 
 [workspace.package]
 version = "0.1.6"
@@ -16,6 +16,8 @@ nexus-agents = { path = "crates/nexus-agents" }
 nexus-automation = { path = "crates/nexus-automation" }
 nexus-app = { path = "crates/nexus-app" }
 nexus-api = { path = "crates/nexus-api" }
+nexus-e2ee = { path = "crates/nexus-e2ee" }
+nexus-transport = { path = "crates/nexus-transport" }
 tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
 serde = { version = "1", features = ["derive"] }

@@ -666,6 +666,7 @@ pub async fn dispatch(ctx: &AppContext, command: &str, payload: Value) -> Result
             }
             s.backup.restore(&canonical).await?;
             s.vault.lock()?;
+            s.social.lock()?;
             for entity in [
                 "task",
                 "project",
@@ -680,6 +681,7 @@ pub async fn dispatch(ctx: &AppContext, command: &str, payload: Value) -> Result
                 "meal",
                 "file",
                 "vault",
+                "social",
             ] {
                 ctx.data_changed(entity);
             }
@@ -726,6 +728,9 @@ pub async fn dispatch(ctx: &AppContext, command: &str, payload: Value) -> Result
             }
             if let Some(rest) = other.strip_prefix("vault.") {
                 return crate::dispatch_vault::dispatch(ctx, rest, payload).await;
+            }
+            if let Some(rest) = other.strip_prefix("social.") {
+                return crate::dispatch_social::dispatch(ctx, rest, payload).await;
             }
             Err(NexusError::NotFound(format!(
                 "comando desconocido: {other}"

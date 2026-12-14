@@ -6,6 +6,7 @@ pub mod databases;
 pub mod events;
 pub mod files;
 pub mod inbox;
+pub mod social;
 pub mod meals;
 pub mod notes;
 pub mod projects;

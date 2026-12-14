@@ -174,6 +174,17 @@ servicios en `nexus-services` y comandos enrutados por prefijo desde `dispatch.r
   herramientas de agente para la bóveda y no está en ninguna allowlist. Frontend:
   `pages/Vault.tsx` + `components/vault/` (consulta `["vault", ...]`, evento SSE `vault`).
 
+## Módulo Social (`nexus-e2ee`, `nexus-transport`)
+
+Mensajería cifrada entre NEXUS sin servidor propio: la única parte del monolito que usa red entre
+usuarios. Cripto con `vodozemac` (Olm para 1:1, Megolm para grupos), transporte P2P con iroh y
+cola de salida persistente. Detalle en [`SOCIAL.md`](SOCIAL.md).
+
+- `nexus-e2ee` y `nexus-transport` no dependen de nada del workspace (`transport` solo define el trait).
+- `nexus-services/src/social.rs` orquesta; el contenido siempre sale cifrado.
+- Tiene contraseña propia (Argon2id, sal y verificador en `social_meta`), independiente de la bóveda.
+- Un worker en `nexus-app` arranca el transporte al desbloquear Social, procesa lo recibido y reintenta la cola.
+
 ## Automation Center (`nexus-automation`)
 
 Motor local de automatizaciones con responsabilidades separadas:
