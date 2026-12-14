@@ -466,6 +466,16 @@ pub struct ExportResult {
     pub row_count: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BaseExportResult {
+    pub format: String,
+    pub filename: String,
+    pub mime: String,
+    pub content: String,
+    pub encoding: String,
+    pub row_count: i64,
+}
+
 // ---------------------------------------------------------------------------
 // Plantillas
 // ---------------------------------------------------------------------------

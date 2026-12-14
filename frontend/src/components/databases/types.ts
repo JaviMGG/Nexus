@@ -204,6 +204,15 @@ export interface ExportResult {
   row_count: number;
 }
 
+export interface BaseExportResult {
+  format: string;
+  filename: string;
+  mime: string;
+  content: string;
+  encoding: "text" | "base64";
+  row_count: number;
+}
+
 export interface DbTemplateField {
   name: string;
   kind: DbFieldKind;

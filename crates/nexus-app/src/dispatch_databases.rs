@@ -233,14 +233,14 @@ pub async fn dispatch(ctx: &AppContext, command: &str, payload: Value) -> Result
             ok(detail)
         }
         "bases.export" => {
-            let t = s.export_base(&arg::<String>(&payload, "id")?).await?;
-            let mut v =
-                serde_json::to_value(&t).map_err(|e| NexusError::Internal(e.to_string()))?;
-            if let Value::Object(map) = &mut v {
-                map.insert("format".into(), json!("nexus-base"));
-                map.insert("version".into(), json!(1));
-            }
-            ok(v)
+            let format = arg_or_default::<String>(&payload, "format")?;
+            let format = if format.trim().is_empty() {
+                "json".to_string()
+            } else {
+                format
+            };
+            ok(s.export_base_file(&arg::<String>(&payload, "id")?, &format)
+                .await?)
         }
         "bases.import" => {
             let format: String = arg(&payload, "format")?;

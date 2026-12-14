@@ -16,6 +16,7 @@ import type { DatabaseSummary, DbBaseDetail } from "./types";
 import { DbIcon, dbColor, useInvalidateDatabases } from "./shared";
 import { MetaFormDialog } from "./MetaFormDialog";
 import { SchemaView } from "./SchemaView";
+import { BaseExportDialog } from "./ImportExport";
 
 /** Página de una base de datos: sus tablas y el esquema (diagrama de tablas y relaciones). */
 export function BaseView({ baseId }: { baseId: Id }) {
@@ -25,28 +26,13 @@ export function BaseView({ baseId }: { baseId: Id }) {
   const [creatingTable, setCreatingTable] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [deleteTableTarget, setDeleteTableTarget] = useState<DatabaseSummary | null>(null);
 
   const detail = useQuery({
     queryKey: ["databases", "bases", "detail", baseId],
     queryFn: () => invoke<DbBaseDetail>("databases.bases.get", { id: baseId }),
   });
-
-  const exportBase = async () => {
-    try {
-      const data = await invoke<Record<string, unknown>>("databases.bases.export", { id: baseId });
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${(detail.data?.name ?? "base").replace(/[^\p{L}\p{N}]+/gu, "-")}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.success("Base exportada");
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "No se pudo exportar la base");
-    }
-  };
 
   const remove = useMutation({
     mutationFn: () => invoke("databases.bases.delete", { id: baseId }),
@@ -110,8 +96,8 @@ export function BaseView({ baseId }: { baseId: Id }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={() => void exportBase()}>
-            <Download className="h-3.5 w-3.5" /> Exportar JSON
+          <Button variant="outline" size="sm" onClick={() => setExporting(true)}>
+            <Download className="h-3.5 w-3.5" /> Exportar
           </Button>
           <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
             <Pencil className="h-3.5 w-3.5" /> Editar
@@ -214,6 +200,13 @@ export function BaseView({ baseId }: { baseId: Id }) {
           item={base}
           onClose={() => setEditing(false)}
           onSaved={() => invalidate()}
+        />
+      )}
+      {exporting && (
+        <BaseExportDialog
+          baseId={baseId}
+          name={base.name}
+          onClose={() => setExporting(false)}
         />
       )}
       {deleting && (

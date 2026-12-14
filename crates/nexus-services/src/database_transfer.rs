@@ -9,9 +9,10 @@
 use std::collections::{HashMap, HashSet};
 
 use nexus_core::{
-    new_id, CreateDatabase, CreateDbBase, CreateDbField, CreateDbRecord, CreateDbView,
-    DbBaseDetail, DbCardinality, DbField, DbFieldConfig, DbFieldKind, DbRecord, DbTemplate,
-    DbTemplateField, DbTemplateTable, DbViewKind, NexusError, Result, UpdateDbRecord, UpdateDbView,
+    new_id, BaseExportResult, CreateDatabase, CreateDbBase, CreateDbField, CreateDbRecord,
+    CreateDbView, DbBaseDetail, DbCardinality, DbField, DbFieldConfig, DbFieldKind, DbRecord,
+    DbTemplate, DbTemplateField, DbTemplateTable, DbViewKind, NexusError, Result, UpdateDbRecord,
+    UpdateDbView,
 };
 use nexus_db::repos;
 use serde_json::{json, Map, Value};
@@ -406,6 +407,58 @@ impl DatabaseService {
         })
     }
 
+    pub async fn export_base_file(&self, base_id: &str, format: &str) -> Result<BaseExportResult> {
+        let t = self.export_base(base_id).await?;
+        let format = format.trim().to_lowercase();
+        let filename = format!(
+            "{}.{}",
+            slug(&t.name),
+            if format == "sqlite" {
+                "sqlite"
+            } else {
+                &format
+            }
+        );
+        let row_count = t.tables.iter().map(|t| t.sample_records.len() as i64).sum();
+        let (mime, content, encoding) = match format.as_str() {
+            "json" => {
+                let mut v =
+                    serde_json::to_value(&t).map_err(|e| NexusError::Internal(e.to_string()))?;
+                if let Value::Object(map) = &mut v {
+                    map.insert("format".into(), json!("nexus-base"));
+                    map.insert("version".into(), json!(1));
+                }
+                let content = serde_json::to_string_pretty(&v)
+                    .map_err(|e| NexusError::Internal(e.to_string()))?;
+                ("application/json", content, "text".to_string())
+            }
+            "sql" => (
+                "application/sql",
+                export_blueprint_sql(&t)?,
+                "text".to_string(),
+            ),
+            "sqlite" => {
+                use base64::Engine;
+                let bytes = export_blueprint_sqlite(&t).await?;
+                let content = base64::engine::general_purpose::STANDARD.encode(bytes);
+                ("application/vnd.sqlite3", content, "base64".to_string())
+            }
+            other => {
+                return Err(NexusError::validation(format!(
+                    "formato no soportado: {other} (usa json, sql o sqlite)"
+                )))
+            }
+        };
+        Ok(BaseExportResult {
+            format,
+            filename,
+            mime: mime.to_string(),
+            content,
+            encoding,
+            row_count,
+        })
+    }
+
     /// Importa una base desde JSON (formato de exportación), dump SQL o texto SQLite ya leído.
     pub async fn import_structure(
         &self,
@@ -449,6 +502,120 @@ fn export_record(
         }
     }
     out
+}
+
+fn export_columns(t: &DbTemplateTable) -> Vec<(String, &DbTemplateField)> {
+    let mut used = HashSet::new();
+    let mut columns = Vec::new();
+    for f in t.fields.iter().filter(|f| f.kind.is_stored()) {
+        let base = if f.name.trim().is_empty() {
+            "campo"
+        } else {
+            f.name.trim()
+        };
+        let mut name = base.to_string();
+        let mut n = 2;
+        while !used.insert(name.clone()) {
+            name = format!("{base}_{n}");
+            n += 1;
+        }
+        columns.push((name, f));
+    }
+    columns
+}
+
+fn sql_type(kind: DbFieldKind) -> &'static str {
+    match kind {
+        DbFieldKind::Integer | DbFieldKind::Rating | DbFieldKind::Checkbox => "INTEGER",
+        DbFieldKind::Decimal => "REAL",
+        _ => "TEXT",
+    }
+}
+
+fn quote_sql(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+fn sql_value(v: Option<&Value>) -> String {
+    match v {
+        None | Some(Value::Null) => "NULL".to_string(),
+        Some(Value::Bool(b)) => i64::from(*b).to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::String(s)) => quote_sql(s),
+        Some(Value::Array(items)) => {
+            let text = items
+                .iter()
+                .filter_map(|v| match v {
+                    Value::String(s) => Some(s.clone()),
+                    Value::Number(n) => Some(n.to_string()),
+                    Value::Bool(b) => Some(b.to_string()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            quote_sql(&text)
+        }
+        Some(Value::Object(obj)) => quote_sql(&serde_json::to_string(obj).unwrap_or_default()),
+    }
+}
+
+pub fn export_blueprint_sql(t: &DbTemplate) -> Result<String> {
+    let mut sql = String::new();
+    for table in &t.tables {
+        let columns = export_columns(table);
+        if columns.is_empty() {
+            continue;
+        }
+        let qtable = quote_ident(&table.name);
+        let names = columns
+            .iter()
+            .map(|(name, _)| quote_ident(name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let defs = columns
+            .iter()
+            .map(|(name, f)| format!("{} {}", quote_ident(name), sql_type(f.kind)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        sql.push_str(&format!("DROP TABLE IF EXISTS {qtable};\n"));
+        sql.push_str(&format!("CREATE TABLE {qtable} ({defs});\n"));
+        for record in &table.sample_records {
+            let values = columns
+                .iter()
+                .map(|(name, _)| sql_value(record.get(name)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            sql.push_str(&format!(
+                "INSERT INTO {qtable} ({names}) VALUES ({values});\n"
+            ));
+        }
+    }
+    Ok(sql)
+}
+
+pub async fn export_blueprint_sqlite(t: &DbTemplate) -> Result<Vec<u8>> {
+    let sql = export_blueprint_sql(t)?;
+    let path = std::env::temp_dir().join(format!("nexus-export-{}.sqlite", new_id()));
+    let opts = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true);
+    let mut conn = sqlx::SqliteConnection::connect_with(&opts)
+        .await
+        .map_err(internal)?;
+    sqlx::query("PRAGMA user_version = 0")
+        .execute(&mut conn)
+        .await
+        .map_err(internal)?;
+    for stmt in split_statements(&sql) {
+        sqlx::query(&stmt)
+            .execute(&mut conn)
+            .await
+            .map_err(internal)?;
+    }
+    conn.close().await.map_err(internal)?;
+    let bytes = tokio::fs::read(&path).await.map_err(internal)?;
+    let _ = tokio::fs::remove_file(&path).await;
+    Ok(bytes)
 }
 
 // ---------------------------------------------------------------------------
@@ -604,64 +771,120 @@ fn infer_kind(col: &str, rows: &[Value]) -> DbFieldKind {
     let col_lower = col.to_ascii_lowercase();
 
     for row in rows.iter().take(200) {
-        let Some(v) = row.as_object().and_then(|o| o.get(col)) else { continue };
-        if v.is_null() { continue; }
+        let Some(v) = row.as_object().and_then(|o| o.get(col)) else {
+            continue;
+        };
+        if v.is_null() {
+            continue;
+        }
         saw = true;
         match v {
             Value::Bool(_) => {
-                all_int = false; all_num = false; all_date = false; all_datetime = false;
-                all_email = false; all_url = false;
+                all_int = false;
+                all_num = false;
+                all_date = false;
+                all_datetime = false;
+                all_email = false;
+                all_url = false;
             }
             Value::Number(n) => {
-                all_bool = false; all_date = false; all_datetime = false; all_email = false; all_url = false;
-                if !(n.is_i64() || n.is_u64() || n.as_f64().map(|f| f.fract() == 0.0).unwrap_or(false)) {
+                all_bool = false;
+                all_date = false;
+                all_datetime = false;
+                all_email = false;
+                all_url = false;
+                if !(n.is_i64()
+                    || n.is_u64()
+                    || n.as_f64().map(|f| f.fract() == 0.0).unwrap_or(false))
+                {
                     all_int = false;
                 }
             }
             Value::String(s) => {
                 all_bool = false;
                 let st = s.trim();
-                if st.is_empty() { continue; }
-                if st.len() > 280 || st.contains('\n') { any_long = true; }
+                if st.is_empty() {
+                    continue;
+                }
+                if st.len() > 280 || st.contains('\n') {
+                    any_long = true;
+                }
                 let is_dt = chrono::NaiveDateTime::parse_from_str(st, "%Y-%m-%dT%H:%M:%S").is_ok()
                     || chrono::NaiveDateTime::parse_from_str(st, "%Y-%m-%d %H:%M:%S").is_ok()
                     || chrono::DateTime::parse_from_rfc3339(st).is_ok();
                 let is_d = chrono::NaiveDate::parse_from_str(st, "%Y-%m-%d").is_ok();
-                if !is_dt { all_datetime = false; }
-                if !(is_d && !is_dt) { all_date = false; }
+                if !is_dt {
+                    all_datetime = false;
+                }
+                if !(is_d && !is_dt) {
+                    all_date = false;
+                }
                 let looks_email = st.contains('@') && st.contains('.') && !st.contains(' ');
                 let looks_url = st.starts_with("http://") || st.starts_with("https://");
-                if !looks_email { all_email = false; }
-                if !looks_url { all_url = false; }
+                if !looks_email {
+                    all_email = false;
+                }
+                if !looks_url {
+                    all_url = false;
+                }
                 if st.parse::<i64>().is_ok() {
                     // numeric string
                 } else if st.parse::<f64>().is_ok() {
                     all_int = false;
                 } else {
-                    all_int = false; all_num = false;
+                    all_int = false;
+                    all_num = false;
                 }
             }
             _ => {
-                all_bool = false; all_int = false; all_num = false; all_date = false;
-                all_datetime = false; all_email = false; all_url = false; any_long = true;
+                all_bool = false;
+                all_int = false;
+                all_num = false;
+                all_date = false;
+                all_datetime = false;
+                all_email = false;
+                all_url = false;
+                any_long = true;
             }
         }
     }
-    if !saw { return DbFieldKind::Text; }
-    if all_bool { return DbFieldKind::Checkbox; }
+    if !saw {
+        return DbFieldKind::Text;
+    }
+    if all_bool {
+        return DbFieldKind::Checkbox;
+    }
     if all_int && all_num {
-        if matches!(col_lower.as_str(), "rating" | "puntuacion" | "puntuación" | "stars" | "estrellas") {
+        if matches!(
+            col_lower.as_str(),
+            "rating" | "puntuacion" | "puntuación" | "stars" | "estrellas"
+        ) {
             return DbFieldKind::Rating;
         }
         return DbFieldKind::Integer;
     }
-    if all_num { return DbFieldKind::Decimal; }
-    if all_datetime { return DbFieldKind::Datetime; }
-    if all_date { return DbFieldKind::Date; }
-    if all_email { return DbFieldKind::Email; }
-    if all_url { return DbFieldKind::Url; }
-    if any_long { return DbFieldKind::LongText; }
-    if matches!(col_lower.as_str(), "telefono" | "teléfono" | "phone" | "tel" | "movil" | "móvil") {
+    if all_num {
+        return DbFieldKind::Decimal;
+    }
+    if all_datetime {
+        return DbFieldKind::Datetime;
+    }
+    if all_date {
+        return DbFieldKind::Date;
+    }
+    if all_email {
+        return DbFieldKind::Email;
+    }
+    if all_url {
+        return DbFieldKind::Url;
+    }
+    if any_long {
+        return DbFieldKind::LongText;
+    }
+    if matches!(
+        col_lower.as_str(),
+        "telefono" | "teléfono" | "phone" | "tel" | "movil" | "móvil"
+    ) {
         return DbFieldKind::Phone;
     }
     DbFieldKind::Text
@@ -671,21 +894,40 @@ fn coerce_inferred_value(kind: DbFieldKind, v: &Value) -> Value {
     match kind {
         DbFieldKind::Checkbox => match v {
             Value::Bool(b) => json!(*b),
-            Value::String(s) => json!(matches!(s.trim().to_lowercase().as_str(), "true"|"1"|"sí"|"si"|"yes"|"x")),
+            Value::String(s) => json!(matches!(
+                s.trim().to_lowercase().as_str(),
+                "true" | "1" | "sí" | "si" | "yes" | "x"
+            )),
             Value::Number(n) => json!(n.as_i64().unwrap_or(0) != 0),
             _ => Value::Null,
         },
         DbFieldKind::Integer => match v {
-            Value::Number(n) => n.as_i64().map(|i| json!(i)).unwrap_or_else(|| json!(n.as_f64().unwrap_or(0.0) as i64)),
-            Value::String(s) => s.trim().parse::<i64>().map(|i| json!(i)).unwrap_or(Value::Null),
+            Value::Number(n) => n
+                .as_i64()
+                .map(|i| json!(i))
+                .unwrap_or_else(|| json!(n.as_f64().unwrap_or(0.0) as i64)),
+            Value::String(s) => s
+                .trim()
+                .parse::<i64>()
+                .map(|i| json!(i))
+                .unwrap_or(Value::Null),
             _ => Value::Null,
         },
         DbFieldKind::Decimal | DbFieldKind::Rating => match v {
             Value::Number(n) => json!(n.as_f64().unwrap_or(0.0)),
-            Value::String(s) => s.trim().parse::<f64>().map(|n| json!(n)).unwrap_or(Value::Null),
+            Value::String(s) => s
+                .trim()
+                .parse::<f64>()
+                .map(|n| json!(n))
+                .unwrap_or(Value::Null),
             _ => Value::Null,
         },
-        DbFieldKind::Date | DbFieldKind::Datetime | DbFieldKind::Email | DbFieldKind::Url | DbFieldKind::Phone | DbFieldKind::Text => match v {
+        DbFieldKind::Date
+        | DbFieldKind::Datetime
+        | DbFieldKind::Email
+        | DbFieldKind::Url
+        | DbFieldKind::Phone
+        | DbFieldKind::Text => match v {
             Value::String(s) => json!(s),
             Value::Number(n) => json!(n.to_string()),
             Value::Bool(b) => json!(b.to_string()),
@@ -1543,6 +1785,52 @@ mod tests {
     fn json_rejects_other_formats() {
         let err = parse_json_structure(r#"{"format":"otra","name":"x","tables":[]}"#).unwrap_err();
         assert!(matches!(err, NexusError::Validation(_)));
+    }
+
+    #[tokio::test]
+    async fn export_blueprint_sql_and_sqlite_roundtrip() {
+        let mut record = Map::new();
+        record.insert("nombre".into(), json!("Ursula 'K' Le Guin"));
+        record.insert("paginas".into(), json!(304));
+        let t = DbTemplate {
+            id: "base-1".into(),
+            name: "Biblioteca".into(),
+            description: String::new(),
+            icon: "database".into(),
+            color: "blue".into(),
+            tables: vec![DbTemplateTable {
+                key: "autores".into(),
+                name: "autores".into(),
+                description: String::new(),
+                icon: "database".into(),
+                color: "blue".into(),
+                fields: vec![
+                    DbTemplateField {
+                        name: "nombre".into(),
+                        kind: DbFieldKind::Text,
+                        config: DbFieldConfig::default(),
+                        relation_to: None,
+                    },
+                    DbTemplateField {
+                        name: "paginas".into(),
+                        kind: DbFieldKind::Integer,
+                        config: DbFieldConfig::default(),
+                        relation_to: None,
+                    },
+                ],
+                sample_records: vec![record],
+                views: Vec::new(),
+            }],
+        };
+        let sql = export_blueprint_sql(&t).unwrap();
+        assert!(sql.contains("CREATE TABLE \"autores\""));
+        assert!(sql.contains("INSERT INTO \"autores\""));
+        assert!(sql.contains("Ursula ''K'' Le Guin"));
+        let raw = parse_sql_dump(&sql).unwrap();
+        assert_eq!(raw.len(), 1);
+        assert_eq!(raw[0].rows.len(), 1);
+        let bytes = export_blueprint_sqlite(&t).await.unwrap();
+        assert!(bytes.starts_with(b"SQLite format 3\0"));
     }
 
     fn structure_from_sql_sync(sql: &str) -> DbTemplate {

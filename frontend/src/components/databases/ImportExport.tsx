@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type {
+  BaseExportResult,
   CreateDbField,
   DbField,
   DbFieldKind,
@@ -327,6 +328,85 @@ export function ExportDialog({
           </div>
           <p className="text-[11px] text-muted-foreground">
             Las selecciones se exportan con sus etiquetas y las relaciones con los títulos de los registros destino.
+          </p>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <Button onClick={() => void doExport()} disabled={busy}>
+            <Download className="h-3.5 w-3.5" /> {busy ? "Exportando…" : "Descargar"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function BaseExportDialog({
+  baseId,
+  name,
+  onClose,
+}: {
+  baseId: Id;
+  name: string;
+  onClose: () => void;
+}) {
+  const [format, setFormat] = useState<"json" | "sql" | "sqlite">("json");
+  const [busy, setBusy] = useState(false);
+
+  const doExport = async () => {
+    setBusy(true);
+    try {
+      const result = await invoke<BaseExportResult>("databases.bases.export", { id: baseId, format });
+      if (result.encoding === "base64") {
+        const binary = atob(result.content);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([bytes], { type: result.mime }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = result.filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      } else {
+        downloadText(result.filename, result.mime, result.content);
+      }
+      toast.success(`Base exportada a ${format.toUpperCase()}`, { description: result.filename });
+      onClose();
+    } catch (e) {
+      toastDbError(e, "No se pudo exportar la base");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const formats = [
+    { id: "json", label: "JSON", description: "Estructura completa de NEXUS, reusable para importar." },
+    { id: "sql", label: "SQL", description: "Dump CREATE TABLE + INSERT para bases SQL." },
+    { id: "sqlite", label: "SQLite", description: "Archivo .sqlite listo para abrir en otros programas." },
+  ] as const;
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Exportar base «{name}»</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-2">
+          {formats.map((f) => (
+            <button
+              key={f.id}
+              onClick={() => setFormat(f.id)}
+              className={cn(
+                "w-full rounded-lg border px-3 py-2.5 text-left cursor-pointer transition-colors",
+                format === f.id ? "border-primary bg-primary/15" : "border-border hover:bg-muted/50",
+              )}
+            >
+              <span className={cn("block text-sm font-semibold", format === f.id ? "text-primary" : "text-foreground")}>{f.label}</span>
+              <span className="block text-xs text-muted-foreground">{f.description}</span>
+            </button>
+          ))}
+          <p className="text-[11px] text-muted-foreground">
+            SQL y SQLite exportan las relaciones como texto con los títulos de los registros enlazados.
           </p>
         </div>
         <DialogFooter>
