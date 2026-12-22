@@ -10,8 +10,6 @@ use nexus_services::Services;
 use nexus_transport::{node_id_from_secret, Inbound, MemoryNetwork, MemoryTransport};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-const PASSPHRASE: &str = "contraseña-social-123";
-
 struct User {
     s: Services,
     rx: UnboundedReceiver<Inbound>,
@@ -28,7 +26,7 @@ impl Drop for User {
 async fn user(net: &Arc<MemoryNetwork>, name: &str) -> User {
     let dir = std::env::temp_dir().join(format!("nexus-social-{}", new_id()));
     let s = Services::with_data_dir(Db::connect_memory().await.unwrap(), &dir);
-    s.social.setup(name, PASSPHRASE).await.unwrap();
+    s.social.setup(name).await.unwrap();
     let id = node_id_from_secret(&s.social.node_secret().await.unwrap());
     let (transport, rx): (MemoryTransport, _) = net.join(&id);
     s.social.attach_transport(Arc::new(transport));
@@ -453,30 +451,24 @@ async fn note_is_shared_as_item_and_imported_on_request() {
 }
 
 #[tokio::test]
-async fn locked_social_blocks_operations_until_passphrase() {
+async fn social_stays_usable_without_passphrase_or_idle_lock() {
     let net = MemoryNetwork::new();
     let mut alice = user(&net, "Alicia").await;
     let mut bob = user(&net, "Bob").await;
     connect(&mut alice, &mut bob).await;
-
-    alice.s.social.lock().unwrap();
-    assert!(!alice.s.social.status().await.unwrap().unlocked);
-    assert!(matches!(
-        alice
-            .s
-            .social
-            .list_messages(&format!("dm:{}", bob.id), 10)
-            .await,
-        Err(NexusError::PermissionDenied(_))
-    ));
+    alice
+        .s
+        .social
+        .send_text(&format!("dm:{}", bob.id), "hola")
+        .await
+        .unwrap();
+    assert!(alice.s.social.status().await.unwrap().initialized);
     assert!(alice
         .s
         .social
-        .unlock("contraseña equivocada")
+        .list_messages(&format!("dm:{}", bob.id), 10)
         .await
-        .is_err());
-    alice.s.social.unlock(PASSPHRASE).await.unwrap();
-    assert!(alice.s.social.status().await.unwrap().unlocked);
+        .is_ok());
 }
 
 #[tokio::test]

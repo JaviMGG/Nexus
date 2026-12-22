@@ -3,8 +3,9 @@ resolver = "2"
 members = ["crates/nexus-core", "crates/nexus-db", "crates/nexus-services", "crates/nexus-ai", "crates/nexus-tools", "crates/nexus-agents", "crates/nexus-automation", "crates/nexus-app", "crates/nexus-api", "crates/nexus-desktop", "crates/nexus-e2ee", "crates/nexus-transport"]
 
 [workspace.package]
-version = "0.1.6"
+version = "0.1.7"
 edition = "2021"
+license = "AGPL-3.0-only"
 
 [workspace.dependencies]
 nexus-core = { path = "crates/nexus-core" }
@@ -27,7 +28,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
 iana-time-zone = "0.1"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "chrono", "migrate", "macros"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "postgres", "mysql", "chrono", "migrate", "macros"] }
 axum = "0.8"
 tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }

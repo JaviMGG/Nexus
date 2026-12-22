@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -16,7 +17,6 @@ use thiserror::Error;
 use tokio::sync::mpsc;
 
 pub const ALPN: &[u8] = b"nexus-social/1";
-const ONLINE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 /// Tamaño máximo de un mensaje de transporte (archivos de hasta 25 MB en base64 + cabeceras).
 pub const MAX_FRAME_BYTES: usize = 40 * 1024 * 1024;
 
@@ -41,11 +41,16 @@ pub trait Transport: Send + Sync {
     /// Identidad de transporte de este nodo (EndpointId en iroh).
     fn local_id(&self) -> String;
     async fn send(&self, to: &str, bytes: Vec<u8>) -> Result<(), TransportError>;
+    /// Si el nodo ya está alcanzable desde la red (relay conectado). Por defecto, sí.
+    fn is_online(&self) -> bool {
+        true
+    }
 }
 
 pub struct IrohTransport {
     endpoint: Endpoint,
     connections: Mutex<HashMap<String, iroh::endpoint::Connection>>,
+    online: Arc<AtomicBool>,
 }
 
 impl IrohTransport {
@@ -61,10 +66,16 @@ impl IrohTransport {
             .bind()
             .await
             .map_err(|e| TransportError::Network(e.to_string()))?;
-        let _ = tokio::time::timeout(ONLINE_WAIT, endpoint.online()).await;
+        let online = Arc::new(AtomicBool::new(false));
         let transport = Arc::new(Self {
             endpoint: endpoint.clone(),
             connections: Mutex::new(HashMap::new()),
+            online: online.clone(),
+        });
+        let watcher = endpoint.clone();
+        tokio::spawn(async move {
+            watcher.online().await;
+            online.store(true, Ordering::Relaxed);
         });
         tokio::spawn(accept_loop(endpoint, inbound));
         Ok(transport)
@@ -102,6 +113,10 @@ impl IrohTransport {
 impl Transport for IrohTransport {
     fn local_id(&self) -> String {
         self.endpoint.id().to_string()
+    }
+
+    fn is_online(&self) -> bool {
+        self.online.load(Ordering::Relaxed)
     }
 
     async fn send(&self, to: &str, bytes: Vec<u8>) -> Result<(), TransportError> {

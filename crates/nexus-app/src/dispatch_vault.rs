@@ -41,11 +41,6 @@ pub async fn dispatch(ctx: &AppContext, command: &str, payload: Value) -> Result
             let e = v
                 .update(&id, arg::<UpdateVaultEntry>(&payload, "data")?, "user")
                 .await?;
-            if e.title == "Social" && ctx.services.social.is_unlocked() {
-                let password = v.get(&e.id).await?.password;
-                ctx.services.social.change_passphrase(&password).await?;
-                ctx.data_changed("social");
-            }
             ctx.data_changed("vault");
             ok(e)
         }

@@ -279,6 +279,17 @@ pub async fn dispatch(ctx: &AppContext, command: &str, payload: Value) -> Result
             ok(detail)
         }
 
+        "bases.connect_url" => {
+            let engine: String = arg(&payload, "engine")?;
+            let url: String = arg(&payload, "url")?;
+            let name = opt_arg::<String>(&payload, "name")?;
+            let detail = s
+                .connect_url(&engine, &url, name.as_deref(), "user")
+                .await?;
+            ctx.data_changed("database");
+            ok(detail)
+        }
+
         // ------------------------------------------------------- IA opcional
         "ai_structure" => {
             let description: String = arg(&payload, "description")?;

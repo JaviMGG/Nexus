@@ -1,7 +1,7 @@
 //! Módulo Social: mensajería cifrada de extremo a extremo entre NEXUS, sin servidor.
 //!
-//! - Identidad: clave de transporte (iroh) y cuenta Olm, guardadas cifradas con la contraseña propia
-//!   de Social (Argon2id + XChaCha20). Es independiente de la bóveda de contraseñas.
+//! - Identidad: clave de transporte (iroh) y cuenta Olm, cifradas en reposo con una clave aleatoria
+//!   por instalación (XChaCha20-Poly1305). Social no pide contraseña ni se bloquea.
 //! - 1:1: invitación de un solo uso (clave Olm de un solo uso) y sesión Olm (X3DH + Double Ratchet).
 //! - Grupos: cada miembro tiene su sender key (Megolm). El creador reenvía las claves entre
 //!   miembros; los mensajes de grupo viajan directos a cada miembro.
@@ -9,10 +9,6 @@
 //!   deduplica por id de mensaje.
 
 use std::sync::{Arc, RwLock};
-use std::time::Instant;
-
-use argon2::Argon2;
-use zeroize::Zeroizing;
 
 use base64::Engine;
 use chrono::{Duration, Utc};
@@ -30,17 +26,13 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
+use zeroize::Zeroizing;
 
 use crate::canvas::CanvasService;
 use crate::files::FileService;
 use crate::notes::NoteService;
 
 const INVITE_PREFIX: &str = "NEXUS-SOCIAL:";
-const IDLE_LOCK: std::time::Duration = std::time::Duration::from_secs(15 * 60);
-const MIN_PASSPHRASE_LEN: usize = 8;
-const MAX_PASSPHRASE_LEN: usize = 256;
-const SALT_LEN: usize = 16;
-const VERIFIER_PLAIN: &[u8] = b"nexus-social-v1";
 const MAX_NAME_CHARS: usize = 60;
 const MAX_TEXT_CHARS: usize = 10_000;
 const OUTBOX_TTL_DAYS: i64 = 30;
@@ -82,15 +74,9 @@ mod b64 {
     }
 }
 
-struct Session {
-    key: Zeroizing<[u8; 32]>,
-    last_used: Instant,
-}
-
 #[derive(Clone)]
 pub struct SocialService {
     db: Db,
-    session: Arc<std::sync::Mutex<Option<Session>>>,
     files: FileService,
     notes: NoteService,
     canvas: CanvasService,
@@ -101,39 +87,6 @@ pub struct SocialService {
 
 fn internal<E: std::fmt::Display>(e: E) -> NexusError {
     NexusError::Internal(format!("social: {e}"))
-}
-
-fn locked(detail: &str) -> NexusError {
-    NexusError::PermissionDenied(format!("Social está bloqueado: {detail}"))
-}
-
-fn validate_passphrase(passphrase: &str) -> Result<()> {
-    let len = passphrase.chars().count();
-    if len < MIN_PASSPHRASE_LEN {
-        return Err(NexusError::validation(format!(
-            "la contraseña de Social debe tener al menos {MIN_PASSPHRASE_LEN} caracteres"
-        )));
-    }
-    if len > MAX_PASSPHRASE_LEN {
-        return Err(NexusError::validation(
-            "la contraseña de Social es demasiado larga",
-        ));
-    }
-    Ok(())
-}
-
-async fn derive_key(passphrase: &str, salt: &[u8]) -> Result<Zeroizing<[u8; 32]>> {
-    let passphrase = passphrase.to_string();
-    let salt = salt.to_vec();
-    tokio::task::spawn_blocking(move || {
-        let mut out = Zeroizing::new([0u8; 32]);
-        Argon2::default()
-            .hash_password_into(passphrase.as_bytes(), &salt, out.as_mut())
-            .map_err(internal)?;
-        Ok(out)
-    })
-    .await
-    .map_err(internal)?
 }
 
 fn ts() -> String {
@@ -211,7 +164,6 @@ impl SocialService {
             notes: NoteService { db: db.clone() },
             canvas: CanvasService { db: db.clone() },
             db,
-            session: Arc::new(std::sync::Mutex::new(None)),
             files,
             transport: Arc::new(RwLock::new(None)),
             ratchet: Arc::new(Mutex::new(())),
@@ -226,69 +178,18 @@ impl SocialService {
         self.transport.read().unwrap().clone()
     }
 
-    fn key(&self) -> Result<PickleKey> {
-        let mut guard = self.session.lock().map_err(internal)?;
-        match guard.as_mut() {
-            Some(s) if s.last_used.elapsed() < IDLE_LOCK => {
-                s.last_used = Instant::now();
-                Ok(*s.key)
-            }
-            Some(_) => {
-                *guard = None;
-                Err(locked("se bloqueó por inactividad"))
-            }
-            None => Err(locked("introduce tu contraseña para continuar")),
-        }
-    }
-
-    /// Estado de desbloqueo sin renovar la inactividad (para sondeos de fondo).
-    pub fn is_unlocked(&self) -> bool {
-        match self.session.lock() {
-            Ok(guard) => guard
-                .as_ref()
-                .is_some_and(|s| s.last_used.elapsed() < IDLE_LOCK),
-            Err(_) => false,
-        }
-    }
-
-    pub fn lock(&self) -> Result<()> {
-        *self.session.lock().map_err(internal)? = None;
-        Ok(())
-    }
-
-    fn set_session(&self, key: Zeroizing<[u8; 32]>) -> Result<()> {
-        *self.session.lock().map_err(internal)? = Some(Session {
-            key,
-            last_used: Instant::now(),
-        });
-        Ok(())
-    }
-
-    pub async fn unlock(&self, passphrase: &str) -> Result<SocialStatus> {
-        let meta = repos::social::get_meta(&self.db)
-            .await?
-            .ok_or_else(|| NexusError::validation("crea primero tu identidad social"))?;
-        let kek = derive_key(passphrase, &meta.salt).await?;
-        let wrong = || NexusError::validation("contraseña de Social incorrecta");
-        let plain = open(&kek, &meta.verifier).map_err(|_| wrong())?;
-        let key = if plain == VERIFIER_PLAIN {
-            kek
-        } else {
-            let dek: [u8; 32] = plain.try_into().map_err(|_| wrong())?;
-            Zeroizing::new(dek)
+    async fn key(&self) -> Result<PickleKey> {
+        let Some(bytes) = repos::social::get_key(&self.db).await? else {
+            let legacy = repos::social::get_identity(&self.db).await?.is_some();
+            return Err(NexusError::validation(if legacy {
+                "la identidad social anterior usaba contraseña y no es compatible; crea una nueva"
+            } else {
+                "crea primero tu identidad social"
+            }));
         };
-        self.set_session(key)?;
-        self.status().await
-    }
-
-    pub async fn change_passphrase(&self, passphrase: &str) -> Result<()> {
-        let key = self.key()?;
-        validate_passphrase(passphrase)?;
-        let mut salt = [0u8; SALT_LEN];
-        OsRng.fill_bytes(&mut salt);
-        let kek = derive_key(passphrase, &salt).await?;
-        let wrapped = seal(&kek, key.as_slice()).map_err(internal)?;
-        repos::social::update_meta(&self.db, &salt, &wrapped).await
+        bytes
+            .try_into()
+            .map_err(|_| internal("clave de Social corrupta"))
     }
 
     async fn identity_row(&self) -> Result<repos::social::IdentityRow> {
@@ -298,7 +199,7 @@ impl SocialService {
     }
 
     async fn load_identity(&self) -> Result<(Identity, PickleKey, String)> {
-        let key = self.key()?;
+        let key = self.key().await?;
         let row = self.identity_row().await?;
         let identity = Identity::unpickle(&row.olm_pickle, &key).map_err(internal)?;
         Ok((identity, key, row.name))
@@ -309,7 +210,7 @@ impl SocialService {
     }
 
     pub async fn node_secret(&self) -> Result<[u8; 32]> {
-        let key = self.key()?;
+        let key = self.key().await?;
         let row = self.identity_row().await?;
         let bytes = open(&key, &row.node_secret).map_err(internal)?;
         bytes
@@ -325,30 +226,24 @@ impl SocialService {
         let row = repos::social::get_identity(&self.db).await?;
         Ok(SocialStatus {
             initialized: row.is_some(),
-            unlocked: self.is_unlocked(),
             node_id: row.as_ref().map(|r| r.node_id.clone()),
             name: row.map(|r| r.name),
-            online: self.transport().is_some(),
+            online: self.transport().is_some_and(|t| t.is_online()),
         })
     }
 
-    pub async fn setup(&self, name: &str, passphrase: &str) -> Result<SocialStatus> {
+    pub async fn setup(&self, name: &str) -> Result<SocialStatus> {
         let name = validate_name(name)?;
-        validate_passphrase(passphrase)?;
         if repos::social::get_identity(&self.db).await?.is_some() {
             return Err(NexusError::Conflict(
                 "ya tienes una identidad social".into(),
             ));
         }
-        let mut salt = [0u8; SALT_LEN];
-        OsRng.fill_bytes(&mut salt);
-        let kek = derive_key(passphrase, &salt).await?;
         let mut dek = Zeroizing::new([0u8; 32]);
         OsRng.fill_bytes(dek.as_mut());
-        let wrapped = seal(&kek, dek.as_slice()).map_err(internal)?;
         let now = ts();
-        repos::social::insert_meta(&self.db, &salt, &wrapped, &now).await?;
-        let key = dek;
+        repos::social::insert_key(&self.db, dek.as_slice(), &now).await?;
+        let key = *dek;
         let _guard = self.ratchet.lock().await;
         let mut secret = [0u8; 32];
         OsRng.fill_bytes(&mut secret);
@@ -365,7 +260,6 @@ impl SocialService {
         )
         .await?;
         drop(_guard);
-        self.set_session(key)?;
         self.status().await
     }
 
@@ -501,7 +395,7 @@ impl SocialService {
         }
         let frame = {
             let _guard = self.ratchet.lock().await;
-            let key = self.key()?;
+            let key = self.key().await?;
             let me = self.my_id().await?;
             let row = repos::social::get_group_session(&self.db, conversation_id, &me)
                 .await?
@@ -541,7 +435,7 @@ impl SocialService {
         payload: &SocialPayload,
         status: &str,
     ) -> Result<SocialMessage> {
-        let key = self.key()?;
+        let key = self.key().await?;
         let created_at = ts();
         let body = seal(&key, &serde_json::to_vec(payload).map_err(internal)?).map_err(internal)?;
         repos::social::insert_message(
@@ -661,7 +555,7 @@ impl SocialService {
         limit: i64,
     ) -> Result<Vec<SocialMessage>> {
         self.conversation_row(conversation_id).await?;
-        let key = self.key()?;
+        let key = self.key().await?;
         let rows =
             repos::social::list_messages(&self.db, conversation_id, limit.clamp(1, 500)).await?;
         rows.into_iter().map(|r| message_view(r, &key)).collect()
@@ -734,7 +628,7 @@ impl SocialService {
 
     /// Importa un elemento recibido como nota o canvas propios.
     pub async fn import_item(&self, message_id: &str) -> Result<Value> {
-        let key = self.key()?;
+        let key = self.key().await?;
         let row = repos::social::get_message(&self.db, message_id)
             .await?
             .ok_or_else(|| NexusError::NotFound(format!("mensaje {message_id}")))?;
@@ -816,7 +710,7 @@ impl SocialService {
         let now = ts();
         let session_key = {
             let _guard = self.ratchet.lock().await;
-            let key = self.key()?;
+            let key = self.key().await?;
             repos::social::insert_conversation(
                 &self.db,
                 &repos::social::ConversationRow {
@@ -961,7 +855,7 @@ impl SocialService {
     }
 
     async fn group_keys(&self, conversation_id: &str) -> Result<Vec<(String, String, i64)>> {
-        let key = self.key()?;
+        let key = self.key().await?;
         let rows = repos::social::list_group_sessions(&self.db, conversation_id).await?;
         rows.into_iter()
             .map(|r| {
@@ -1248,7 +1142,7 @@ impl SocialService {
                 }
                 {
                     let _guard = self.ratchet.lock().await;
-                    let key = self.key()?;
+                    let key = self.key().await?;
                     let receiver =
                         GroupReceiver::from_session_key(&session_key).map_err(internal)?;
                     repos::social::upsert_group_session(
@@ -1302,7 +1196,7 @@ impl SocialService {
     async fn rotate_own(&self, conversation_id: &str) -> Result<(String, i64)> {
         let me = self.my_id().await?;
         let _guard = self.ratchet.lock().await;
-        let key = self.key()?;
+        let key = self.key().await?;
         let version = repos::social::get_group_session(&self.db, conversation_id, &me)
             .await?
             .map_or(0, |r| r.version + 1);
@@ -1542,7 +1436,7 @@ impl SocialService {
             return Ok(None);
         }
         let _guard = self.ratchet.lock().await;
-        let key = self.key()?;
+        let key = self.key().await?;
         let row = repos::social::get_group_session(&self.db, conversation_id, from)
             .await?
             .ok_or_else(|| internal("falta la clave del emisor, se reintentará"))?;

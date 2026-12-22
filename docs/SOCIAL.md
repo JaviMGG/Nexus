@@ -10,26 +10,25 @@ El contenido se cifra en el equipo del emisor y solo lo descifra el receptor.
 | Criptografía | `crates/nexus-e2ee` | Olm (1:1, X3DH + Double Ratchet) y Megolm (sender keys) con `vodozemac`; cifrado en reposo `seal/open` (XChaCha20-Poly1305). Sin IO. |
 | Transporte | `crates/nexus-transport` | Trait `Transport` (bytes opacos). `IrohTransport` (QUIC directo, relays públicos de n0 como apoyo) y `MemoryNetwork` para tests. |
 | Dominio | `crates/nexus-core/src/social.rs` | `SocialPayload` (contenido), `InviteCard`, vistas. |
-| Persistencia | `nexus-db/migrations/0014_social.sql`, `repos/social.rs` | Solo blobs y pickles cifrados. |
-| Servicio | `crates/nexus-services/src/social.rs` | Identidad, contraseña propia, invitaciones, sesiones, grupos, cola de salida, acuses. |
+| Persistencia | `nexus-db/migrations/0014_social.sql`, `0015_social_key.sql`, `repos/social.rs` | Solo blobs y pickles cifrados. |
+| Servicio | `crates/nexus-services/src/social.rs` | Identidad, invitaciones, sesiones, grupos, cola de salida, acuses. |
 | Comandos | `crates/nexus-app/src/dispatch_social.rs` (`social.*`) | Entrada desde la UI. |
-| Worker | `crates/nexus-app/src/social_worker.rs` | Arranca el transporte al desbloquear Social, procesa lo recibido cada 5 s y vacía la cola de salida cada 15 s. |
-| UI | `frontend/src/pages/Social.tsx`, `components/social/` | Activación/desbloqueo, lista, chat, invitaciones, grupos, compartir. |
+| Worker | `crates/nexus-app/src/social_worker.rs` | Arranca el transporte al existir la identidad, procesa lo recibido cada 5 s y vacía la cola de salida cada 15 s. |
+| UI | `frontend/src/pages/Social.tsx`, `components/social/` | Activación, lista, chat, invitaciones, grupos, compartir. |
 
-## Identidad y contraseña propia
+## Identidad y clave en reposo
 
-- Social tiene **su propia contraseña maestra**, independiente de la bóveda de contraseñas. No depende
-  de que la bóveda exista ni esté desbloqueada.
-- Al activar Social (`social.setup`) se genera una sal aleatoria (16 bytes), se deriva la clave con
-  Argon2id y se guarda un verificador cifrado en `social_meta`. Con esa clave se cifran la clave de
-  transporte de 32 bytes y la cuenta Olm (`social_identity`), con XChaCha20-Poly1305.
-- La contraseña debe tener entre 8 y 256 caracteres. **Si se olvida no se puede recuperar**: habrá que
-  crear una identidad nueva.
-- La `node_id` es pública y se guarda en claro para poder mostrarla sin desbloquear.
-- **Bloqueo**: `social.lock` o 15 minutos sin uso bloquean Social. Mientras está bloqueado no se
-  procesan mensajes entrantes ni se envía nada; las operaciones devuelven `PermissionDenied`.
-  `social.unlock` la desbloquea con la contraseña (`contraseña de Social incorrecta` si no coincide).
-- Restaurar una copia de seguridad bloquea Social, igual que la bóveda.
+- Social **no pide contraseña y no se bloquea** por inactividad. Está disponible en cuanto existe la identidad.
+- Al activar Social (`social.setup`, solo con el nombre) se genera una clave aleatoria de 32 bytes por
+  instalación y se guarda en `social_key`. Con ella se cifran la clave de transporte (`social_identity.node_secret`)
+  y la cuenta Olm (`social_identity.olm_pickle`), con XChaCha20-Poly1305.
+- Esa clave vive junto a los datos en la base local: protege el contenido frente a lectura accidental o
+  copias parciales de tablas, pero no frente a quien tenga acceso completo al archivo de la base de datos.
+- Social no está relacionado con la bóveda de contraseñas: no guarda nada en ella.
+- La `node_id` es pública y se guarda en claro.
+- Una identidad creada con la versión anterior (con contraseña propia) no es compatible: no existe la clave
+  en `social_key` y Social pide crear una identidad nueva.
+- Restaurar una copia de seguridad no restaura Social (sus tablas no entran en la copia).
 
 ## Alta de contactos (invitación de un solo uso)
 
@@ -83,9 +82,6 @@ Quien tenga el código puede crear el contacto una vez: trátalo como un secreto
 
 - **Entrega**: un mensaje sale cuando emisor y receptor coinciden online. El emisor reintenta
   durante 30 días como máximo; después se descarta sin avisar (el estado queda en "pendiente").
-- **Bloqueo**: si Social se bloquea por inactividad (15 min), NEXUS deja de procesar lo entrante
-  hasta desbloquearla. Los emisores reintentan, así que no se pierde nada salvo que pasen 30 días.
-- **Contraseña**: no hay recuperación. Olvidarla obliga a crear una identidad nueva.
 - **Grupos**: si el creador está apagado no se reparten claves nuevas ni se reenvían las existentes,
   incluidas las salidas. No hay expulsar miembros (solo salir) ni transferir la administración.
 - Un mensaje enviado justo antes de una rotación puede no descifrarse en quien ya recibió la clave
@@ -98,7 +94,7 @@ Quien tenga el código puede crear el contacto una vez: trátalo como un secreto
 
 ```bash
 cargo test -p nexus-e2ee                              # 12 tests de cifrado
-cargo test -p nexus-services --test social            # 12 tests multiusuario con red en memoria
+cargo test -p nexus-services --test social            # tests multiusuario con red en memoria
 cargo test -p nexus-transport --test iroh_roundtrip   # red real (requiere internet)
 cargo test -p nexus-services --test social_iroh       # chat completo sobre red real
 cd frontend && npm run typecheck && npm run build

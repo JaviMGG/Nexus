@@ -1,6 +1,5 @@
 export interface SocialStatus {
   initialized: boolean;
-  unlocked: boolean;
   node_id: string | null;
   name: string | null;
   online: boolean;

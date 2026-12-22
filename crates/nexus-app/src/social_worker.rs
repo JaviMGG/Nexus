@@ -1,5 +1,5 @@
-//! Worker del módulo Social: arranca el transporte P2P cuando hay identidad y bóveda desbloqueada,
-//! procesa lo recibido y reintenta la cola de salida. No se ejecuta sin identidad creada.
+//! Worker del módulo Social: arranca el transporte P2P cuando hay identidad, procesa lo recibido y
+//! reintenta la cola de salida. No se ejecuta sin identidad creada.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,7 +35,7 @@ async fn ensure_transport(ctx: &AppContext, bound: &mut Option<(String, Arc<Iroh
     let Ok(status) = ctx.services.social.status().await else {
         return;
     };
-    let (true, true, Some(node_id)) = (status.initialized, status.unlocked, status.node_id) else {
+    let (true, Some(node_id)) = (status.initialized, status.node_id) else {
         return;
     };
     if bound.as_ref().is_some_and(|(id, _)| *id == node_id) {

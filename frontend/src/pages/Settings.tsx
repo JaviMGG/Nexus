@@ -372,7 +372,7 @@ export function SettingsPage() {
       <Section
         icon={Mail}
         title="Correo"
-        description="Cuentas IMAP/SMTP con contraseña de aplicación para conectar tu buzón."
+        description="Cuentas de correo para leer los mensajes que te llegan y enviar correos desde NEXUS."
       >
         <MailAccountsSection />
       </Section>

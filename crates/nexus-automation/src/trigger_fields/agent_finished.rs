@@ -1,18 +1,26 @@
 use nexus_core::{TriggerFieldKind as K, TriggerFieldSpec as F};
 
 pub fn fields() -> Vec<F> {
-    let field = |key: &str, label: &str, kind: K, options: Vec<String>, nullable: bool, hint: &str| F {
-        key: key.into(),
-        label: label.into(),
-        kind,
-        options,
-        nullable,
-        hint: hint.into(),
-    };
+    let field =
+        |key: &str, label: &str, kind: K, options: Vec<String>, nullable: bool, hint: &str| F {
+            key: key.into(),
+            label: label.into(),
+            kind,
+            options,
+            nullable,
+            hint: hint.into(),
+        };
 
     vec![
         field("id", "ID", K::Id, vec![], false, "UUID v4 en texto"),
-        field("agent_id", "ID del agente", K::Id, vec![], false, "UUID v4 en texto"),
+        field(
+            "agent_id",
+            "ID del agente",
+            K::Id,
+            vec![],
+            false,
+            "UUID v4 en texto",
+        ),
         field(
             "status",
             "Estado",

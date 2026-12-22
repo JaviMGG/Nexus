@@ -9,3 +9,4 @@ backups/
 .DS_Store
 frontend/src-tauri/gen/
 crates/nexus-desktop/gen/
+frontend/tsconfig*.tsbuildinfo

@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Kanban,
   LayoutList,
+  Link2,
   List,
   Pencil,
   Plus,
@@ -69,6 +70,7 @@ import {
 import { CalendarView, GalleryView, KanbanView, ListView, TableView } from "@/components/databases/views";
 import { BaseView } from "@/components/databases/BaseView";
 import { ImportBaseDialog } from "@/components/databases/ImportBaseDialog";
+import { ConnectUrlDialog } from "@/components/databases/ConnectUrlDialog";
 import { MetaFormDialog } from "@/components/databases/MetaFormDialog";
 
 const VIEW_ICON: Record<DbViewKind, LucideIcon> = {
@@ -96,6 +98,7 @@ function DatabaseListPage() {
   const [aiOpen, setAiOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<DbBaseSummary | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DbBaseSummary | null>(null);
 
@@ -134,6 +137,9 @@ function DatabaseListPage() {
           </Button>
           <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
             <Download className="h-3.5 w-3.5" /> Importar base
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setConnectOpen(true)}>
+            <Link2 className="h-3.5 w-3.5" /> Conectar por URL
           </Button>
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus className="h-3.5 w-3.5" /> Crear base
@@ -253,6 +259,15 @@ function DatabaseListPage() {
         <ImportBaseDialog
           onClose={() => setImportOpen(false)}
           onImported={(baseId) => {
+            invalidate();
+            navigate(`/databases/base/${baseId}`);
+          }}
+        />
+      )}
+      {connectOpen && (
+        <ConnectUrlDialog
+          onClose={() => setConnectOpen(false)}
+          onConnected={(baseId) => {
             invalidate();
             navigate(`/databases/base/${baseId}`);
           }}

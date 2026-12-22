@@ -22,6 +22,11 @@ export interface MailAccount {
   use_tls: boolean;
 }
 
+interface MailTestResult {
+  ok: boolean;
+  message: string;
+}
+
 interface AccountForm {
   account: MailAccount;
   password: string;
@@ -77,9 +82,15 @@ export function MailAccountsSection() {
   });
 
   const test = useMutation({
-    mutationFn: (id: string) => invoke("mail.accounts.test", { id }),
+    mutationFn: (id: string) => invoke<MailTestResult>("mail.accounts.test", { id }),
     onMutate: (id) => setTestingId(id),
-    onSuccess: () => toast.success("Conexión correcta", { description: "IMAP y SMTP responden correctamente." }),
+    onSuccess: (result) => {
+      if (result.ok) {
+        toast.success("Conexión correcta", { description: result.message });
+      } else {
+        toast.error("La prueba de conexión falló", { description: result.message });
+      }
+    },
     onError: (e) => {
       toast.error("La prueba de conexión falló", {
         description: e instanceof ApiError ? e.message : "Error desconocido",
@@ -127,12 +138,16 @@ export function MailAccountsSection() {
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-medium">{account.name}</span>
-                <Badge variant="secondary"><Mail /> IMAP {account.imap_host}:{account.imap_port}</Badge>
-                <Badge variant="outline"><Server /> SMTP {account.smtp_host}:{account.smtp_port}</Badge>
+                <Badge variant="secondary" title="Servidor que guarda tus correos entrantes">
+                  <Mail /> Recibe (IMAP) {account.imap_host}:{account.imap_port}
+                </Badge>
+                <Badge variant="outline" title="Servidor que envía tus correos">
+                  <Server /> Envía (SMTP) {account.smtp_host}:{account.smtp_port}
+                </Badge>
                 {account.use_tls ? (
-                  <Badge variant="success"><ShieldCheck /> TLS</Badge>
+                  <Badge variant="success" title="La conexión va cifrada"><ShieldCheck /> Cifrado (TLS)</Badge>
                 ) : (
-                  <Badge variant="warning"><Lock /> Sin TLS</Badge>
+                  <Badge variant="warning" title="La conexión no va cifrada"><Lock /> Sin cifrar</Badge>
                 )}
               </div>
               <p className="mt-1 font-mono text-[11px] text-muted-foreground">{account.username}</p>
@@ -182,13 +197,14 @@ export function MailAccountsSection() {
           <DialogHeader>
             <DialogTitle>{isEditingExisting ? "Editar cuenta de correo" : "Añadir cuenta de correo"}</DialogTitle>
             <DialogDescription>
-              IMAP/SMTP con contraseña de aplicación (Gmail, Outlook…). Puertos habituales: IMAP 993 y SMTP 465 o 587.
+              Para usar tu correo hacen falta dos servidores: uno para recibir (IMAP) y otro para enviar (SMTP).
+              Los datos los encuentras en la ayuda de tu proveedor de correo. Si usas Gmail, ya vienen rellenados.
             </DialogDescription>
           </DialogHeader>
           {editing && (
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <Label>Nombre</Label>
+                <Label>Nombre de la cuenta</Label>
                 <Input
                   value={editing.account.name}
                   onChange={(e) =>
@@ -196,10 +212,11 @@ export function MailAccountsSection() {
                   }
                   placeholder="Correo principal"
                 />
+                <p className="text-[11px] text-muted-foreground">Un nombre cualquiera para reconocer la cuenta.</p>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label>Servidor IMAP</Label>
+                  <Label>Servidor para recibir (IMAP)</Label>
                   <Input
                     value={editing.account.imap_host}
                     onChange={(e) =>
@@ -207,9 +224,10 @@ export function MailAccountsSection() {
                     }
                     placeholder="imap.gmail.com"
                   />
+                  <p className="text-[11px] text-muted-foreground">Servidor que guarda tus correos entrantes.</p>
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Puerto IMAP</Label>
+                  <Label>Puerto de recepción</Label>
                   <Input
                     type="number"
                     min={1}
@@ -226,7 +244,7 @@ export function MailAccountsSection() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label>Servidor SMTP</Label>
+                  <Label>Servidor para enviar (SMTP)</Label>
                   <Input
                     value={editing.account.smtp_host}
                     onChange={(e) =>
@@ -234,9 +252,10 @@ export function MailAccountsSection() {
                     }
                     placeholder="smtp.gmail.com"
                   />
+                  <p className="text-[11px] text-muted-foreground">Servidor que envía tus correos.</p>
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Puerto SMTP</Label>
+                  <Label>Puerto de envío</Label>
                   <Input
                     type="number"
                     min={1}
@@ -261,6 +280,7 @@ export function MailAccountsSection() {
                   placeholder="nombre@dominio.com"
                   autoComplete="username"
                 />
+                <p className="text-[11px] text-muted-foreground">Normalmente, tu dirección de correo completa.</p>
               </div>
               <div className="space-y-1.5">
                 <Label>Contraseña de aplicación</Label>
@@ -271,16 +291,26 @@ export function MailAccountsSection() {
                   placeholder={isEditingExisting ? "•••••••• (sin cambios)" : "Contraseña de aplicación"}
                   autoComplete="new-password"
                 />
+                <p className="text-[11px] text-muted-foreground">
+                  No es tu contraseña habitual: tu proveedor (Gmail, Outlook…) la genera para apps externas en la
+                  configuración de seguridad de su web.
+                </p>
               </div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  id="mail-account-tls"
-                  checked={editing.account.use_tls}
-                  onCheckedChange={(v) =>
-                    setEditing({ ...editing, account: { ...editing.account, use_tls: v } })
-                  }
-                />
-                <Label htmlFor="mail-account-tls" className="cursor-pointer">Usar TLS</Label>
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id="mail-account-tls"
+                    checked={editing.account.use_tls}
+                    onCheckedChange={(v) =>
+                      setEditing({ ...editing, account: { ...editing.account, use_tls: v } })
+                    }
+                  />
+                  <Label htmlFor="mail-account-tls" className="cursor-pointer">Conexión cifrada (TLS)</Label>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Déjala activada para que tus correos y tu contraseña viajen protegidos. Solo desactívala si tu
+                  servidor lo indica expresamente.
+                </p>
               </div>
               <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
                 <Lock className="mt-0.5 h-3 w-3 shrink-0" />

@@ -78,40 +78,18 @@ pub async fn get_identity(db: &Db) -> Result<Option<IdentityRow>> {
     .transpose()
 }
 
-pub struct MetaRow {
-    pub salt: Vec<u8>,
-    pub verifier: Vec<u8>,
-}
-
-pub async fn get_meta(db: &Db) -> Result<Option<MetaRow>> {
-    let row = sqlx::query("SELECT salt, verifier FROM social_meta WHERE id = 1")
+pub async fn get_key(db: &Db) -> Result<Option<Vec<u8>>> {
+    let row = sqlx::query("SELECT dek FROM social_key WHERE id = 1")
         .fetch_optional(&db.pool)
         .await
         .db()?;
-    row.map(|r| {
-        Ok(MetaRow {
-            salt: r.try_get("salt").db()?,
-            verifier: r.try_get("verifier").db()?,
-        })
-    })
-    .transpose()
+    row.map(|r| r.try_get("dek").db()).transpose()
 }
 
-pub async fn insert_meta(db: &Db, salt: &[u8], verifier: &[u8], now: &str) -> Result<()> {
-    sqlx::query("INSERT INTO social_meta (id, salt, verifier, created_at) VALUES (1, ?, ?, ?)")
-        .bind(salt)
-        .bind(verifier)
+pub async fn insert_key(db: &Db, dek: &[u8], now: &str) -> Result<()> {
+    sqlx::query("INSERT INTO social_key (id, dek, created_at) VALUES (1, ?, ?)")
+        .bind(dek)
         .bind(now)
-        .execute(&db.pool)
-        .await
-        .db()?;
-    Ok(())
-}
-
-pub async fn update_meta(db: &Db, salt: &[u8], wrapped_key: &[u8]) -> Result<()> {
-    sqlx::query("UPDATE social_meta SET salt = ?, verifier = ? WHERE id = 1")
-        .bind(salt)
-        .bind(wrapped_key)
         .execute(&db.pool)
         .await
         .db()?;

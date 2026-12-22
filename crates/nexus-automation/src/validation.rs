@@ -37,7 +37,10 @@ fn validate_schedule(spec: &ScheduleSpec) -> Vec<TriggerValidationError> {
             Some(_) => {}
         },
         "interval" => match spec.interval_minutes {
-            None => errors.push(error("spec.interval_minutes", "falta el intervalo en minutos")),
+            None => errors.push(error(
+                "spec.interval_minutes",
+                "falta el intervalo en minutos",
+            )),
             Some(mins) if mins < 5 => errors.push(error(
                 "spec.interval_minutes",
                 "el intervalo mínimo es de 5 minutos",
@@ -90,7 +93,10 @@ fn validate_schedule(spec: &ScheduleSpec) -> Vec<TriggerValidationError> {
 
     if let Some(tz) = spec.timezone.as_deref() {
         if !tz.is_empty() && tz.parse::<Tz>().is_err() {
-            errors.push(error("spec.timezone", format!("zona horaria inválida: {tz}")));
+            errors.push(error(
+                "spec.timezone",
+                format!("zona horaria inválida: {tz}"),
+            ));
         }
     }
 
@@ -140,9 +146,9 @@ fn validate_event(event: &str, filter: &Value) -> Vec<TriggerValidationError> {
         }
 
         let valid = match spec.kind {
-            TriggerFieldKind::Text | TriggerFieldKind::Id => value
-                .as_str()
-                .is_some_and(|text| !text.trim().is_empty()),
+            TriggerFieldKind::Text | TriggerFieldKind::Id => {
+                value.as_str().is_some_and(|text| !text.trim().is_empty())
+            }
             TriggerFieldKind::Enum => value
                 .as_str()
                 .is_some_and(|text| spec.options.iter().any(|option| option == text)),
@@ -186,10 +192,7 @@ pub fn validate_action_params(action: &str, params: &Value) -> Vec<TriggerValida
         return errors;
     }
     let Some(text) = value.as_str() else {
-        errors.push(error(
-            "params.due_date",
-            "la fecha límite debe ser texto",
-        ));
+        errors.push(error("params.due_date", "la fecha límite debe ser texto"));
         return errors;
     };
 
@@ -232,8 +235,5 @@ fn is_datetime(value: &str) -> bool {
 }
 
 fn is_weekday(value: &str) -> bool {
-    matches!(
-        value,
-        "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun"
-    )
+    matches!(value, "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")
 }

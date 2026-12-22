@@ -3865,7 +3865,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "nexus-agents"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3883,7 +3883,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-ai"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3901,7 +3901,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-api"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "axum",
  "dotenvy",
@@ -3919,7 +3919,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-app"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3940,7 +3940,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-automation"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3961,7 +3961,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "serde",
@@ -3972,7 +3972,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-db"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "nexus-core",
@@ -3985,7 +3985,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-desktop"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "nexus-api",
  "nexus-app",
@@ -4005,7 +4005,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-e2ee"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chacha20poly1305 0.10.1",
  "rand 0.8.8",
@@ -4018,7 +4018,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-services"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -4043,7 +4043,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-tools"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "async-trait",
  "nexus-ai",
@@ -4058,7 +4058,7 @@ dependencies = [
 
 [[package]]
 name = "nexus-transport"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "async-trait",
  "iroh",

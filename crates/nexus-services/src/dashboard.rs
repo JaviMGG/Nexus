@@ -1,5 +1,7 @@
 use chrono::{Duration, Utc};
-use nexus_core::{DashboardStats, DashboardSummary, EventFilter, Result, Task, TaskFilter, TaskStatus};
+use nexus_core::{
+    DashboardStats, DashboardSummary, EventFilter, Result, Task, TaskFilter, TaskStatus,
+};
 use nexus_db::{repos, Db};
 
 #[derive(Clone)]

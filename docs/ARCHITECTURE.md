@@ -182,8 +182,8 @@ cola de salida persistente. Detalle en [`SOCIAL.md`](SOCIAL.md).
 
 - `nexus-e2ee` y `nexus-transport` no dependen de nada del workspace (`transport` solo define el trait).
 - `nexus-services/src/social.rs` orquesta; el contenido siempre sale cifrado.
-- Tiene contraseña propia (Argon2id, sal y verificador en `social_meta`), independiente de la bóveda.
-- Un worker en `nexus-app` arranca el transporte al desbloquear Social, procesa lo recibido y reintenta la cola.
+- No tiene contraseña ni bloqueo: la identidad se cifra en reposo con una clave aleatoria por instalación (`social_key`).
+- Un worker en `nexus-app` arranca el transporte cuando existe la identidad, procesa lo recibido y reintenta la cola.
 
 ## Automation Center (`nexus-automation`)
 

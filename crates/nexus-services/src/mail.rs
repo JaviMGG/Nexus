@@ -134,30 +134,50 @@ impl MailService {
         let password = self.password_for(id).await?.ok_or_else(|| {
             NexusError::validation(format!("la cuenta de correo '{id}' no tiene contraseña"))
         })?;
-        let imap_result = tokio::task::spawn_blocking({
+        let imap = match tokio::task::spawn_blocking({
             let account = account.clone();
             let password = password.clone();
             move || test_imap(&account, &password)
         })
-        .await;
-        let message = match imap_result {
-            Ok(Ok(message)) => message,
-            Ok(Err(e)) => return Err(e),
-            Err(e) => return Err(NexusError::Internal(format!("worker IMAP: {e}"))),
+        .await
+        {
+            Ok(Ok(message)) => Ok(message),
+            Ok(Err(e)) => Err(describe_failure(
+                "IMAP",
+                &account.imap_host,
+                account.imap_port,
+                &e,
+            )),
+            Err(_) => Err(
+                "No se pudo entrar a tu bandeja de entrada (IMAP): error interno al comprobar la conexión"
+                    .to_string(),
+            ),
         };
-        let transport = smtp_transport(&account, &password)?;
-        let smtp_ok = transport
-            .test_connection()
-            .await
-            .map_err(|e| infra_error("conectar por SMTP", e))?;
-        if !smtp_ok {
-            return Err(NexusError::Internal(
-                "SMTP no aceptó la conexión".to_string(),
-            ));
-        }
-        Ok(MailTestResult {
-            ok: true,
-            message: format!("{message}; SMTP correcto"),
+        let smtp = match check_smtp(&account, &password).await {
+            Ok(()) => Ok(format!(
+                "Enviar correo (SMTP) correcto ({}:{})",
+                account.smtp_host, account.smtp_port
+            )),
+            Err(e) => Err(describe_failure(
+                "SMTP",
+                &account.smtp_host,
+                account.smtp_port,
+                &e,
+            )),
+        };
+        Ok(match (imap, smtp) {
+            (Ok(imap), Ok(smtp)) => MailTestResult {
+                ok: true,
+                message: format!("{imap}; {smtp}"),
+            },
+            (imap, smtp) => MailTestResult {
+                ok: false,
+                message: [imap, smtp]
+                    .into_iter()
+                    .map(|r| r.unwrap_or_else(|e| e))
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            },
         })
     }
 
@@ -311,7 +331,7 @@ fn test_imap(account: &MailAccount, password: &str) -> Result<String> {
         .map_err(|e| imap_error("seleccionar INBOX", e))?;
     let _ = session.logout();
     Ok(format!(
-        "Conexión correcta con {} (INBOX: {} mensajes)",
+        "Recibir correo (IMAP) correcto con {} ({} mensajes en la bandeja de entrada)",
         account.username, mailbox.exists
     ))
 }
@@ -648,10 +668,99 @@ fn parse_mailbox(value: &str, display: &str) -> Result<Mailbox> {
         .map_err(|_| NexusError::validation(format!("dirección de correo inválida: {value}")))
 }
 
+async fn check_smtp(account: &MailAccount, password: &str) -> Result<()> {
+    let transport = smtp_transport(account, password)?;
+    match transport.test_connection().await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(NexusError::Internal(
+            "conectar por SMTP: el servidor no aceptó la conexión".to_string(),
+        )),
+        Err(e) => Err(infra_error("conectar por SMTP", e)),
+    }
+}
+
+fn describe_failure(protocol: &str, host: &str, port: u16, error: &NexusError) -> String {
+    let original = match error {
+        NexusError::Internal(text) => text.clone(),
+        other => other.to_string(),
+    };
+    let action = if protocol == "IMAP" {
+        "No se pudo entrar a tu bandeja de entrada (IMAP)"
+    } else {
+        "No se pudo enviar correos (SMTP)"
+    };
+    let raw = original.to_lowercase();
+    let detail = if raw.contains("autenticar")
+        || raw.contains("authenticationfailed")
+        || raw.contains("invalid credentials")
+        || raw.contains("(535)")
+        || raw.contains("5.7.8")
+        || raw.contains("5.7.139")
+    {
+        "revisa el usuario y la contraseña (en Gmail y Outlook usa una contraseña de aplicación)"
+            .to_string()
+    } else if raw.contains("tls")
+        || raw.contains("certificate")
+        || raw.contains("handshake")
+        || raw.contains("starttls")
+    {
+        "revisa el puerto o la opción de cifrado «Conexión cifrada (TLS)»".to_string()
+    } else if raw.contains("refused")
+        || raw.contains("lookup")
+        || raw.contains("resolve")
+        || raw.contains("timed out")
+        || raw.contains("unreachable")
+        || raw.contains("conectar")
+    {
+        "revisa el servidor y el puerto; no se pudo llegar al servidor".to_string()
+    } else {
+        format!("error inesperado: {original}")
+    };
+    format!("{action} en {host}:{port}: {detail}")
+}
+
 fn imap_error(operation: &str, error: imap::Error) -> NexusError {
     infra_error(format!("IMAP {operation}"), error)
 }
 
 fn infra_error(operation: impl std::fmt::Display, error: impl std::fmt::Display) -> NexusError {
     NexusError::Internal(format!("{operation}: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn describe_failure_explica_credenciales_rechazadas() {
+        let err = NexusError::Internal(
+            "IMAP autenticar: No Response: [AUTHENTICATIONFAILED] Invalid credentials".into(),
+        );
+        let msg = describe_failure("IMAP", "imap.gmail.com", 993, &err);
+        assert!(msg
+            .starts_with("No se pudo entrar a tu bandeja de entrada (IMAP) en imap.gmail.com:993"));
+        assert!(msg.contains("revisa el usuario y la contraseña"));
+        assert!(!msg.contains("interno"));
+    }
+
+    #[test]
+    fn describe_failure_detecta_smtp_535() {
+        let err = NexusError::Internal(
+            "conectar por SMTP: permanent error (535): 5.7.8 Username and Password not accepted"
+                .into(),
+        );
+        let msg = describe_failure("SMTP", "smtp.gmail.com", 465, &err);
+        assert!(msg.starts_with("No se pudo enviar correos (SMTP) en smtp.gmail.com:465"));
+        assert!(msg.contains("revisa el usuario y la contraseña"));
+    }
+
+    #[test]
+    fn describe_failure_explica_servidor_inalcanzable() {
+        let err = NexusError::Internal("IMAP conectar: Connection refused (os error 111)".into());
+        let msg = describe_failure("IMAP", "127.0.0.1", 1, &err);
+        assert_eq!(
+            msg,
+            "No se pudo entrar a tu bandeja de entrada (IMAP) en 127.0.0.1:1: revisa el servidor y el puerto; no se pudo llegar al servidor"
+        );
+    }
 }

@@ -215,7 +215,12 @@ mod tests {
         assert_eq!(item["quantity"], 2.0);
         assert_eq!(item["manual"], true);
 
-        let detail = ctx.services.meals.get_shopping_list(&list_id).await.unwrap();
+        let detail = ctx
+            .services
+            .meals
+            .get_shopping_list(&list_id)
+            .await
+            .unwrap();
         assert_eq!(detail.items.len(), 1);
         assert_eq!(detail.items[0].name, "Pan");
     }

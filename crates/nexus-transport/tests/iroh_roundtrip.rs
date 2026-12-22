@@ -23,6 +23,13 @@ async fn bytes_travel_between_two_nodes_by_identity() {
             .await
             .unwrap();
     assert_eq!(b.local_id(), id_b);
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while !b.is_online() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("el nodo no llegó a estar online");
 
     let payload = b"cifrado-de-prueba".to_vec();
     tokio::time::timeout(Duration::from_secs(60), a.send(&id_b, payload.clone()))

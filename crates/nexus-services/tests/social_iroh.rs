@@ -9,12 +9,10 @@ use nexus_services::Services;
 use nexus_transport::IrohTransport;
 use tokio::sync::mpsc;
 
-const PASSPHRASE: &str = "contraseña-social-123";
-
 async fn real_user(name: &str) -> Services {
     let dir = std::env::temp_dir().join(format!("nexus-social-iroh-{}", new_id()));
     let s = Services::with_data_dir(Db::connect_memory().await.unwrap(), &dir);
-    s.social.setup(name, PASSPHRASE).await.unwrap();
+    s.social.setup(name).await.unwrap();
     let secret = s.social.node_secret().await.unwrap();
     let (tx, mut rx) = mpsc::channel(256);
     let transport = IrohTransport::bind(IrohTransport::secret_from_bytes(&secret), tx)

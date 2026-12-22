@@ -72,7 +72,6 @@ pub struct InviteCard {
 #[derive(Debug, Clone, Serialize)]
 pub struct SocialStatus {
     pub initialized: bool,
-    pub unlocked: bool,
     pub node_id: Option<String>,
     pub name: Option<String>,
     pub online: bool,

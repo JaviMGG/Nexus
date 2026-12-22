@@ -56,9 +56,7 @@ pub fn validate(flow: &AutomationFlow, known_agents: &[String]) -> Result<()> {
                     step.next.as_deref(),
                 ]
             }
-            StepKind::Action {
-                action, params, ..
-            } => {
+            StepKind::Action { action, params, .. } => {
                 if !actions::is_known(action) {
                     return Err(NexusError::validation(format!(
                         "acción desconocida: {action}"
@@ -203,7 +201,10 @@ pub fn validate_condition(cond: &Condition, depth: usize) -> Result<()> {
 }
 
 pub fn validate_trigger(trigger: &nexus_core::Trigger) -> Result<()> {
-    match crate::validation::validate_trigger(trigger).into_iter().next() {
+    match crate::validation::validate_trigger(trigger)
+        .into_iter()
+        .next()
+    {
         Some(error) => Err(NexusError::validation(error.message)),
         None => Ok(()),
     }

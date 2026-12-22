@@ -169,8 +169,8 @@ edita con doble clic y se guarda en `content.text`.
 
 Detalle en [`docs/SOCIAL.md`](docs/SOCIAL.md). Cripto en `nexus-e2ee`, transporte en `nexus-transport`,
 servicio en `nexus-services/src/social.rs`, comandos `social.*` en `nexus-app/src/dispatch_social.rs`.
-Sin herramientas de agente (igual que la bóveda). Tiene contraseña propia, independiente de la bóveda;
-las claves se guardan cifradas con ella. No uses `unwrap` sobre datos recibidos de otros nodos.
+Sin herramientas de agente (igual que la bóveda). No pide contraseña ni se bloquea; las claves
+en reposo se cifran con una clave aleatoria por instalación (`social_key`). No uses `unwrap` sobre datos recibidos de otros nodos.
 
 ## Agentes y herramientas
 

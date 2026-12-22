@@ -6,12 +6,12 @@ pub mod databases;
 pub mod events;
 pub mod files;
 pub mod inbox;
-pub mod social;
 pub mod meals;
 pub mod notes;
 pub mod projects;
 pub mod runs;
 pub mod settings;
+pub mod social;
 pub mod tasks;
 pub mod vault;
 

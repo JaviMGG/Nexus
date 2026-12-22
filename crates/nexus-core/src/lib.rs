@@ -6,8 +6,8 @@ pub mod automation;
 pub mod canvas;
 pub mod databases;
 pub mod error;
-pub mod social;
 pub mod meals;
+pub mod social;
 pub mod types;
 pub mod vault;
 
@@ -15,7 +15,7 @@ pub use automation::*;
 pub use canvas::*;
 pub use databases::*;
 pub use error::{NexusError, Result};
-pub use social::*;
 pub use meals::*;
+pub use social::*;
 pub use types::*;
 pub use vault::*;

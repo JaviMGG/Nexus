@@ -666,7 +666,6 @@ pub async fn dispatch(ctx: &AppContext, command: &str, payload: Value) -> Result
             }
             s.backup.restore(&canonical).await?;
             s.vault.lock()?;
-            s.social.lock()?;
             for entity in [
                 "task",
                 "project",

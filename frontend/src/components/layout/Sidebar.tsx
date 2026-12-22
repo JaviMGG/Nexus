@@ -10,7 +10,6 @@ import {
   Inbox,
   Info,
   KeyRound,
-  MessageSquareLock,
   LayoutDashboard,
   MessagesSquare,
   Moon,
@@ -18,6 +17,7 @@ import {
   Settings,
   Sun,
   Table2,
+  Users,
   Workflow,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -57,7 +57,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       { to: "/canvas", label: "Canvas", icon: PenTool },
       { to: "/databases", label: "Bases de datos", icon: Table2 },
       { to: "/vault", label: "Contraseñas", icon: KeyRound },
-      { to: "/social", label: "Social", icon: MessageSquareLock },
+      { to: "/social", label: "Social", icon: Users },
       { to: "/meals", label: "Comidas", icon: CookingPot },
     ],
   },

@@ -1388,7 +1388,7 @@ fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-async fn read_sqlite_file(path: &std::path::Path) -> Result<Vec<RawTable>> {
+pub(crate) async fn read_sqlite_file(path: &std::path::Path) -> Result<Vec<RawTable>> {
     let opts = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(path)
         .read_only(true);
